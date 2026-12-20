@@ -91,7 +91,7 @@ jobs:
           Add-Type -ReferencedAssemblies System.Windows.Forms, System.Drawing -TypeDefinition $m.Groups[1].Value
           $flags = [Reflection.BindingFlags]'NonPublic, Static'
           $isPaused = [CornerLock.Overlay].GetMethod('IsPaused', $flags)
-          $f = Join-Path $env:TEMP 'pause.txt'
+          $f = [string](Join-Path $env:TEMP 'pause.txt')
           Remove-Item $f -ErrorAction SilentlyContinue
           if ($isPaused.Invoke($null, @($f))) { throw 'No file must mean not paused' }
           [datetime]::UtcNow.AddMinutes(5).ToString('o') | Set-Content $f
