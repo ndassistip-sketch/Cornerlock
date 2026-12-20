@@ -7,7 +7,7 @@ import android.content.Intent;
 /** Puts the corners back after a restart or an app update while a lock is running. */
 public class BootReceiver extends BroadcastReceiver {
     @Override public void onReceive(Context context, Intent intent) {
-        if (Lock.active(context)) {
+        if (Lock.enforced(context)) {
             try {
                 Lock.startService(context);
             } catch (RuntimeException ignored) {

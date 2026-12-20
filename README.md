@@ -7,6 +7,23 @@ The default is four round icons, one per corner (clockwise from top-left): the H
 1 image goes in every corner, 2 sit on opposite diagonals, 4 get one corner each (clockwise from top-left).
 Animated images move: GIF works on both phone and PC, animated WebP on the phone only.
 
+## Always on, with a daily break (linked to the Menologio)
+
+Instead of "Lock for 24 hours" you can press **Always on**. The corners then stay for good, also after a restart.
+The only way to turn them off is a **10-minute break, once per calendar day**, and only after the day's readings:
+
+1. Open the Menologio (button in the app), go to **Letture** and read. After about 2 minutes the button "Ho letto le letture di oggi" turns on.
+2. Press it: the page shows a 6-digit code (valid for that day only) and also ticks "Letture" in your Regola.
+3. Type the code in Corner Lock (on Android you can also tap the link under the code) and press "Break for 10 minutes".
+4. The corners disappear for 10 minutes, then come back by themselves. Images and size can be changed only during the break.
+   The next break opens at midnight (local time).
+
+The code is the first 4 bytes of SHA-256 of `menologio-cornerlock-8f3a1c|YYYY-MM-DD`, modulo 1,000,000 (the same on the page, on Android and on Windows).
+The secret is in the page's source, so this is a speed bump for your own conscience, not security.
+The reading is checked only by time spent on the Letture tab and your own confirmation. The Menologio page calendar is the Julian one.
+
+Always on has no exit inside the apps. To remove it: Android: uninstall the app. Windows: delete the "CornerLock" scheduled task and the folder `%LOCALAPPDATA%\CornerLock`.
+
 ---
 
 ## Pixel 8 (Android)
@@ -28,7 +45,7 @@ Pick one way:
 ### Install on the phone
 1. Copy `app-debug.apk` to the Pixel and tap it. Allow "Install unknown apps" for the app you opened it with.
 2. Open **Corner Lock**, allow notifications.
-3. "Choose image" (optional), then "Lock for 24 hours".
+3. "Choose image" (optional), then "Lock for 24 hours" or "Always on".
 4. The first time, it sends you to the **Display over other apps** setting. Turn it on for Corner Lock, go back, press Lock again.
 
 Notes
@@ -42,7 +59,7 @@ Notes
 
 1. Keep `CornerLock.bat`, `CornerLock.ps1` and the four `corner*.png` icons together in one folder. On the PC the corners are a bit bigger than on the phone.
 2. Double-click `CornerLock.bat`.
-3. "Choose image..." (optional), then "Lock for 24 hours".
+3. "Choose image..." (optional), then "Lock for 24 hours" or "Always on".
 
 The images sit in the four corners of every monitor, on top of everything, and clicks pass straight through them.
 If the overlay is closed (Task Manager) or the PC restarts, it comes back within a minute.

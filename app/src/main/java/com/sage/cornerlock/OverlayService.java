@@ -5,6 +5,7 @@ import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Service;
+import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ServiceInfo;
 import android.graphics.PixelFormat;
@@ -23,7 +24,7 @@ import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
 
-/** Keeps the four corner images on screen until the lock expires. */
+/** Keeps the four corner images on screen: until the 24-hour lock ends, or always, apart from the daily break. */
 public class OverlayService extends Service {
     private static final String CHANNEL = "cornerlock";
     private static final int NOTIF_ID = 1;
@@ -35,16 +36,22 @@ public class OverlayService extends Service {
 
     private final Runnable tick = new Runnable() {
         @Override public void run() {
-            if (!Lock.active(OverlayService.this)) {
+            Context c = OverlayService.this;
+            if (!Lock.enforced(c)) {
                 finish();
                 return;
             }
-            boolean canDraw = Settings.canDrawOverlays(OverlayService.this);
-            if (!canDraw) removeOverlays();
+            boolean canDraw = Settings.canDrawOverlays(c);
+            boolean paused = Lock.paused(c);
+            if (!canDraw || paused) removeOverlays();
             else if (views.isEmpty()) addOverlays();
             startForegroundNow(canDraw);
-            long left = Lock.until(OverlayService.this) - System.currentTimeMillis();
-            handler.postDelayed(this, Math.max(1000, Math.min(60_000, left)));
+
+            long now = System.currentTimeMillis();
+            long delay = 60_000;
+            if (paused) delay = Math.min(delay, Lock.pauseUntil(c) - now);
+            if (!Lock.alwaysOn(c)) delay = Math.min(delay, Lock.until(c) - now);
+            handler.postDelayed(this, Math.max(1000, delay));
         }
     };
 
@@ -60,7 +67,7 @@ public class OverlayService extends Service {
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
         // Must call startForeground promptly after startForegroundService.
         startForegroundNow(Settings.canDrawOverlays(this));
-        if (!Lock.active(this)) {
+        if (!Lock.enforced(this)) {
             finish();
             return START_NOT_STICKY;
         }
@@ -72,13 +79,27 @@ public class OverlayService extends Service {
     private void startForegroundNow(boolean canDraw) {
         Intent open = new Intent(this, MainActivity.class);
         PendingIntent pi = PendingIntent.getActivity(this, 0, open, PendingIntent.FLAG_IMMUTABLE);
-        String end = DateFormat.getTimeInstance(DateFormat.SHORT).format(new Date(Lock.until(this)));
-        String text = canDraw
-                ? "Ends at " + end + " (" + Lock.remainingText(Lock.until(this) - System.currentTimeMillis()) + " left)"
-                : "Overlay permission is off. Tap to turn it back on.";
+        DateFormat clock = DateFormat.getTimeInstance(DateFormat.SHORT);
+        long now = System.currentTimeMillis();
+        String title = "Corner Lock is on";
+        String text;
+        if (!canDraw) {
+            text = "Overlay permission is off. Tap to turn it back on.";
+        } else if (Lock.paused(this)) {
+            title = "Corner Lock: break";
+            text = "Back on at " + clock.format(new Date(Lock.pauseUntil(this)));
+        } else if (Lock.alwaysOn(this)) {
+            title = "Corner Lock is always on";
+            text = Lock.unlockUsedToday(this)
+                    ? "Today's 10-minute break is used."
+                    : "10-minute break: do the readings in the Menologio first.";
+        } else {
+            text = "Ends at " + clock.format(new Date(Lock.until(this)))
+                    + " (" + Lock.remainingText(Lock.until(this) - now) + " left)";
+        }
         Notification n = new Notification.Builder(this, CHANNEL)
                 .setSmallIcon(R.drawable.default_corner)
-                .setContentTitle("Corner Lock is on")
+                .setContentTitle(title)
                 .setContentText(text)
                 .setOngoing(true)
                 .setContentIntent(pi)

@@ -1,17 +1,27 @@
 # Corner Lock for Windows
-# Double-click CornerLock.bat to open. Pick 1 to 4 images (animated GIFs move), press "Lock for 24 hours".
-# The images then sit in the four corners of every screen, click-through,
-# and are relaunched every minute (also after a restart) until 24 hours have passed.
+# Double-click CornerLock.bat to open. Pick 1 to 4 images (animated GIFs move), then either
+#   - "Lock for 24 hours", or
+#   - "Always on": the corners stay, apart from one 10-minute break a day that needs the code
+#     the Menologio shows after the day's readings.
+# The images sit in the four corners of every screen, click-through,
+# and are relaunched every minute (also after a restart).
 
 param([switch]$Overlay)
 
 $AppDir   = Join-Path $env:LOCALAPPDATA 'CornerLock'
 $LockFile = Join-Path $AppDir 'until.txt'
+$AlwaysFile = Join-Path $AppDir 'always.txt'
+$PauseFile  = Join-Path $AppDir 'pause.txt'
+$LastFile   = Join-Path $AppDir 'lastunlock.txt'
 $Script   = Join-Path $AppDir 'CornerLock.ps1'
 $Vbs      = Join-Path $AppDir 'run-overlay.vbs'
 $TaskName = 'CornerLock'
 $Hours    = 24
 $MaxImages = 4
+$PauseMinutes = 10
+$MenologioUrl = 'https://claude.ai/artifact/DirxjtWFD137rJtQLVvUcS'
+# Same secret as the Menologio page and the Android app. A speed bump, not security: it sits in the page's source.
+$UnlockSecret = 'menologio-cornerlock-8f3a1c'
 
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
@@ -28,6 +38,39 @@ function Get-LockUntil {
 function Remove-Lock {
     Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false -ErrorAction SilentlyContinue
     Remove-Item -LiteralPath $LockFile -Force -ErrorAction SilentlyContinue
+}
+
+function Test-Always { return (Test-Path -LiteralPath $AlwaysFile) }
+
+function Get-IsoToday {
+    return (Get-Date).ToString('yyyy-MM-dd', [Globalization.CultureInfo]::InvariantCulture)
+}
+
+# The 6-digit code for a day: first 4 bytes of SHA-256("secret|YYYY-MM-DD") as a big-endian number, modulo 1,000,000.
+function Get-UnlockCode([string]$isoDate) {
+    $sha = [Security.Cryptography.SHA256]::Create()
+    $h = $sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($UnlockSecret + '|' + $isoDate))
+    $v = ([uint64]$h[0] -shl 24) -bor ([uint64]$h[1] -shl 16) -bor ([uint64]$h[2] -shl 8) -bor [uint64]$h[3]
+    return ('{0:D6}' -f [int]($v % 1000000))
+}
+
+function Get-PauseUntil {
+    if (-not (Test-Path -LiteralPath $PauseFile)) { return $null }
+    try {
+        $t = (Get-Content -LiteralPath $PauseFile -Raw).Trim()
+        return [datetime]::Parse($t, [Globalization.CultureInfo]::InvariantCulture,
+                                 [Globalization.DateTimeStyles]::RoundtripKind).ToUniversalTime()
+    } catch { return $null }
+}
+
+function Test-Paused {
+    $p = Get-PauseUntil
+    return ($p -ne $null -and $p -gt [datetime]::UtcNow)
+}
+
+function Test-UnlockUsedToday {
+    if (-not (Test-Path -LiteralPath $LastFile)) { return $false }
+    return ((Get-Content -LiteralPath $LastFile -Raw).Trim() -eq (Get-IsoToday))
 }
 
 function Start-Overlay {
@@ -52,8 +95,10 @@ if ($Overlay) {
     $mutex = New-Object System.Threading.Mutex($true, 'Local\CornerLockOverlay', [ref]$created)
     if (-not $created) { exit }   # already showing
 
+    $always = Test-Always
     $until = Get-LockUntil
-    if ($until -eq $null -or $until -le [datetime]::UtcNow) { Remove-Lock; exit }
+    if (-not $always -and ($until -eq $null -or $until -le [datetime]::UtcNow)) { Remove-Lock; exit }
+    $untilTicks = if ($until -ne $null) { $until.Ticks } else { 0 }
 
     Add-Type -ReferencedAssemblies System.Windows.Forms, System.Drawing -TypeDefinition @'
 using System;
@@ -160,39 +205,43 @@ namespace CornerLock
 
         static readonly List<Corner> corners = new List<Corner>();
         static readonly Dictionary<string, Anim> scaledCache = new Dictionary<string, Anim>();
-        static List<Anim> sources;
+        static List<Anim> sources = new List<Anim>();
         static string layout;
         static long untilTicks;
+        static string imageDir, pauseFile, alwaysFile;
+        static bool always, paused;
 
-        public static void Run(string[] imagePaths, long untilUtcTicks)
+        // imageDir holds image1.dat .. image4.dat. alwaysFile exists while "always on" is set;
+        // pauseFile holds the UTC time the daily break ends. untilUtcTicks only matters for the 24-hour lock.
+        public static void Run(string imageDirPath, long untilUtcTicks, string pauseFilePath, string alwaysFilePath)
         {
             SetProcessDPIAware();
+            imageDir = imageDirPath;
             untilTicks = untilUtcTicks;
-            sources = new List<Anim>();
-            if (imagePaths != null)
-            {
-                foreach (string p in imagePaths)
-                {
-                    Anim a = LoadAnim(p);
-                    if (a != null && a.Frames.Count > 0) sources.Add(a);
-                    if (sources.Count == 4) break;
-                }
-            }
-            if (sources.Count == 0) sources.Add(FallbackAnim());
-            Build();
+            pauseFile = pauseFilePath;
+            alwaysFile = alwaysFilePath;
+            always = !string.IsNullOrEmpty(alwaysFile) && File.Exists(alwaysFile);
+            LoadSources();
+            paused = IsPaused(pauseFile);
+            if (!paused) Build();
 
-            // Housekeeping: end of lock, screen changes, stay on top.
+            // Housekeeping: end of lock, the daily break, screen changes, stay on top.
             Timer t = new Timer();
             t.Interval = 2000;
             t.Tick += delegate
             {
-                if (DateTime.UtcNow.Ticks >= untilTicks)
+                bool over = always ? !File.Exists(alwaysFile) : DateTime.UtcNow.Ticks >= untilTicks;
+                if (over)
                 {
                     t.Stop();
                     Clear();
                     Application.ExitThread();
                     return;
                 }
+                bool nowPaused = IsPaused(pauseFile);
+                if (nowPaused && !paused) { paused = true; Clear(); return; }
+                if (!nowPaused && paused) { paused = false; LoadSources(); Build(); return; }
+                if (paused) return;
                 if (Layout() != layout) { Build(); return; }
                 foreach (Corner c in corners)
                     SetWindowPos(c.Form.Handle, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
@@ -206,6 +255,39 @@ namespace CornerLock
             anim.Start();
 
             Application.Run();
+        }
+
+        static bool IsPaused(string file)
+        {
+            try
+            {
+                if (string.IsNullOrEmpty(file) || !File.Exists(file)) return false;
+                string text = File.ReadAllText(file).Trim();
+                DateTime until = DateTime.Parse(text, System.Globalization.CultureInfo.InvariantCulture,
+                                                System.Globalization.DateTimeStyles.RoundtripKind).ToUniversalTime();
+                return until > DateTime.UtcNow;
+            }
+            catch { return false; }
+        }
+
+        static void LoadSources()
+        {
+            foreach (Anim old in sources)
+                foreach (Bitmap b in old.Frames) b.Dispose();
+            sources = new List<Anim>();
+            try
+            {
+                string[] files = Directory.GetFiles(imageDir, "image*.dat");
+                Array.Sort(files, StringComparer.Ordinal);
+                foreach (string f in files)
+                {
+                    Anim a = LoadAnim(f);
+                    if (a != null && a.Frames.Count > 0) sources.Add(a);
+                    if (sources.Count == 4) break;
+                }
+            }
+            catch { }
+            if (sources.Count == 0) sources.Add(FallbackAnim());
         }
 
         static void Animate()
@@ -364,40 +446,90 @@ namespace CornerLock
 }
 '@
 
-    [CornerLock.Overlay]::Run([string[]](Get-SavedImages), $until.Ticks)
-    Remove-Lock
+    [CornerLock.Overlay]::Run($AppDir, $untilTicks, $PauseFile, $AlwaysFile)
+    if (-not (Test-Always)) { Remove-Lock }   # the 24-hour lock ran out (always-on never gets here)
     $mutex.ReleaseMutex()
     exit
 }
 
 # ---------------------------------------------------------------- button window
+function Save-Images($images) {
+    New-Item -ItemType Directory -Force -Path $AppDir | Out-Null
+    Get-SavedImages | ForEach-Object { Remove-Item -LiteralPath $_ -Force }
+    for ($i = 0; $i -lt $images.Count; $i++) {
+        [IO.File]::WriteAllBytes((Join-Path $AppDir ('image{0}.dat' -f ($i + 1))), $images[$i])
+    }
+}
+
+function Write-Launcher {
+    Copy-Item -LiteralPath $PSCommandPath -Destination $Script -Force
+    $cmd = 'CreateObject("WScript.Shell").Run "powershell.exe -NoProfile -ExecutionPolicy Bypass -STA -WindowStyle Hidden -File ""' +
+           $Script + '"" -Overlay", 0, False'
+    Set-Content -LiteralPath $Vbs -Value $cmd -Encoding Unicode
+}
+
+# Relaunch every minute (covers closing it in Task Manager) and at every log-on.
+function Register-Relaunch([bool]$forever) {
+    try {
+        $action   = New-ScheduledTaskAction -Execute 'wscript.exe' -Argument "`"$Vbs`""
+        $span = if ($forever) { New-TimeSpan -Days 3650 } else { New-TimeSpan -Hours ($Hours + 1) }
+        $triggers = @(New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) `
+                        -RepetitionInterval (New-TimeSpan -Minutes 1) -RepetitionDuration $span)
+        if ($forever) { $triggers += New-ScheduledTaskTrigger -AtLogOn }
+        $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `
+                        -StartWhenAvailable -MultipleInstances IgnoreNew
+        Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger $triggers -Settings $settings -Force `
+            -ErrorAction Stop | Out-Null
+    } catch {
+        [System.Windows.Forms.MessageBox]::Show(
+            "The corners are on, but Windows wouldn't let me set up the auto-relaunch:`n$($_.Exception.Message)`n`nIf the overlay gets closed or the PC restarts, open Corner Lock again to bring it back.",
+            'Corner Lock') | Out-Null
+    }
+}
+
+function Start-Unlock([string]$typed) {
+    # Returns: ok | wrong | used
+    if (Test-UnlockUsedToday) { return 'used' }
+    $today = Get-IsoToday
+    if ($typed.Trim() -ne (Get-UnlockCode $today)) { return 'wrong' }
+    [datetime]::UtcNow.AddMinutes($PauseMinutes).ToString('o') | Set-Content -LiteralPath $PauseFile -Encoding ASCII
+    $today | Set-Content -LiteralPath $LastFile -Encoding ASCII
+    return 'ok'
+}
+
+$always = Test-Always
 $until = Get-LockUntil
-if ($until -ne $null -and $until -gt [datetime]::UtcNow) {
+if (-not $always -and $until -ne $null -and $until -gt [datetime]::UtcNow) {
     if (Test-Path $Vbs) { Start-Overlay }
     [System.Windows.Forms.MessageBox]::Show(
         "Corner Lock is on.`n`n$(Format-Left $until) left.", 'Corner Lock') | Out-Null
     exit
 }
+if ($always -and (Test-Path $Vbs)) { Start-Overlay }
 
 $here = Split-Path -Parent $PSCommandPath
 $script:chosen = New-Object 'System.Collections.Generic.List[byte[]]'
 $script:streams = New-Object System.Collections.ArrayList   # GIF previews need their streams kept open
-# Default: the four icons that ship next to this script (corner1..corner4), clockwise from top-left.
-$defaults = @(Get-ChildItem -LiteralPath $here -Filter 'corner*.png' -ErrorAction SilentlyContinue |
-              Sort-Object Name | Select-Object -First $MaxImages)
-foreach ($f in $defaults) { $script:chosen.Add([IO.File]::ReadAllBytes($f.FullName)) }
+if ($always) {
+    foreach ($f in (Get-SavedImages)) { $script:chosen.Add([IO.File]::ReadAllBytes($f)) }
+} else {
+    # Default: the four icons that ship next to this script (corner1..corner4), clockwise from top-left.
+    $defaults = @(Get-ChildItem -LiteralPath $here -Filter 'corner*.png' -ErrorAction SilentlyContinue |
+                  Sort-Object Name | Select-Object -First $MaxImages)
+    foreach ($f in $defaults) { $script:chosen.Add([IO.File]::ReadAllBytes($f.FullName)) }
+}
 
 [System.Windows.Forms.Application]::EnableVisualStyles()
 $form = New-Object System.Windows.Forms.Form
 $form.Text = 'Corner Lock'
-$form.ClientSize = New-Object System.Drawing.Size(340, 330)
+$form.ClientSize = New-Object System.Drawing.Size(340, $(if ($always) { 440 } else { 395 }))
 $form.FormBorderStyle = 'FixedDialog'
 $form.MaximizeBox = $false
 $form.StartPosition = 'CenterScreen'
 $form.Font = New-Object System.Drawing.Font('Segoe UI', 10)
 
 $label = New-Object System.Windows.Forms.Label
-$label.Text = "These go in the four corners of your screen for 24 hours.`nPick 1 image for all corners, or up to 4 (one per corner). Animated GIFs move."
+$label.Text = "These go in the four corners of your screen.`nPick 1 image for all corners, or up to 4 (one per corner). Animated GIFs move."
 $label.SetBounds(20, 15, 300, 65)
 $form.Controls.Add($label)
 
@@ -430,6 +562,10 @@ $choose = New-Object System.Windows.Forms.Button
 $choose.Text = 'Choose images (1 to 4)...'
 $choose.SetBounds(20, 180, 300, 40)
 $choose.Add_Click({
+    if ($always -and -not (Test-Paused)) {
+        [System.Windows.Forms.MessageBox]::Show('Images can be changed only during the daily break.', 'Corner Lock') | Out-Null
+        return
+    }
     $dlg = New-Object System.Windows.Forms.OpenFileDialog
     $dlg.Filter = 'Images|*.png;*.jpg;*.jpeg;*.bmp;*.gif'
     $dlg.Multiselect = $true
@@ -450,59 +586,123 @@ $choose.Add_Click({
     if ($picked.Count -gt 0) {
         $script:chosen = $picked
         Show-Choice
+        if ($always) {
+            try { Save-Images $script:chosen } catch {
+                [System.Windows.Forms.MessageBox]::Show("Something went wrong:`n$($_.Exception.Message)", 'Corner Lock') | Out-Null
+            }
+        }
     }
 })
 $form.Controls.Add($choose)
 
-$lock = New-Object System.Windows.Forms.Button
-$lock.Text = 'Lock for 24 hours'
-$lock.SetBounds(20, 230, 300, 48)
-$lock.Font = New-Object System.Drawing.Font('Segoe UI', 11, [System.Drawing.FontStyle]::Bold)
-$lock.Add_Click({
-    if ($script:chosen.Count -eq 0) {
-        [System.Windows.Forms.MessageBox]::Show('Choose an image first.', 'Corner Lock') | Out-Null
-        return
-    }
-    $answer = [System.Windows.Forms.MessageBox]::Show(
-        "The images will stay in your screen corners for 24 hours and come back if closed.`n`nLock now?",
-        'Corner Lock', 'YesNo', 'Warning')
-    if ($answer -ne 'Yes') { return }
-
-    try {
-        New-Item -ItemType Directory -Force -Path $AppDir | Out-Null
-        Get-SavedImages | ForEach-Object { Remove-Item -LiteralPath $_ -Force }
-        for ($i = 0; $i -lt $script:chosen.Count; $i++) {
-            [IO.File]::WriteAllBytes((Join-Path $AppDir ('image{0}.dat' -f ($i + 1))), $script:chosen[$i])
+if (-not $always) {
+    $lock = New-Object System.Windows.Forms.Button
+    $lock.Text = 'Lock for 24 hours'
+    $lock.SetBounds(20, 230, 300, 48)
+    $lock.Font = New-Object System.Drawing.Font('Segoe UI', 11, [System.Drawing.FontStyle]::Bold)
+    $lock.Add_Click({
+        if ($script:chosen.Count -eq 0) {
+            [System.Windows.Forms.MessageBox]::Show('Choose an image first.', 'Corner Lock') | Out-Null
+            return
         }
-        Copy-Item -LiteralPath $PSCommandPath -Destination $Script -Force
-        $cmd = 'CreateObject("WScript.Shell").Run "powershell.exe -NoProfile -ExecutionPolicy Bypass -STA -WindowStyle Hidden -File ""' +
-               $Script + '"" -Overlay", 0, False'
-        Set-Content -LiteralPath $Vbs -Value $cmd -Encoding Unicode
-        [datetime]::UtcNow.AddHours($Hours).ToString('o') | Set-Content -LiteralPath $LockFile -Encoding ASCII
-    } catch {
-        [System.Windows.Forms.MessageBox]::Show("Something went wrong:`n$($_.Exception.Message)", 'Corner Lock') | Out-Null
-        return
-    }
+        $answer = [System.Windows.Forms.MessageBox]::Show(
+            "The images will stay in your screen corners for 24 hours and come back if closed.`n`nLock now?",
+            'Corner Lock', 'YesNo', 'Warning')
+        if ($answer -ne 'Yes') { return }
+        try {
+            Save-Images $script:chosen
+            Write-Launcher
+            [datetime]::UtcNow.AddHours($Hours).ToString('o') | Set-Content -LiteralPath $LockFile -Encoding ASCII
+        } catch {
+            [System.Windows.Forms.MessageBox]::Show("Something went wrong:`n$($_.Exception.Message)", 'Corner Lock') | Out-Null
+            return
+        }
+        Register-Relaunch $false
+        Start-Overlay
+        $form.Close()
+    })
+    $form.Controls.Add($lock)
 
-    # Relaunch every minute (covers closing it in Task Manager and restarts) until the lock ends.
-    try {
-        $action   = New-ScheduledTaskAction -Execute 'wscript.exe' -Argument "`"$Vbs`""
-        $trigger  = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) `
-                        -RepetitionInterval (New-TimeSpan -Minutes 1) `
-                        -RepetitionDuration (New-TimeSpan -Hours ($Hours + 1))
-        $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `
-                        -StartWhenAvailable -MultipleInstances IgnoreNew
-        Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger $trigger -Settings $settings -Force `
-            -ErrorAction Stop | Out-Null
-    } catch {
-        [System.Windows.Forms.MessageBox]::Show(
-            "The corners are on, but Windows wouldn't let me set up the auto-relaunch:`n$($_.Exception.Message)`n`nIf the overlay gets closed or the PC restarts, open Corner Lock again to bring it back.",
-            'Corner Lock') | Out-Null
-    }
+    $alwaysBtn = New-Object System.Windows.Forms.Button
+    $alwaysBtn.Text = 'Always on (10-minute break a day)'
+    $alwaysBtn.SetBounds(20, 290, 300, 48)
+    $alwaysBtn.Add_Click({
+        if ($script:chosen.Count -eq 0) {
+            [System.Windows.Forms.MessageBox]::Show('Choose an image first.', 'Corner Lock') | Out-Null
+            return
+        }
+        $answer = [System.Windows.Forms.MessageBox]::Show(
+            "The images stay in your screen corners all the time, and come back after a restart.`n`nThe only break is 10 minutes once a day, with the code the Menologio shows after the day's readings.`n`nThere is no off switch in the app.`n`nTurn it on?",
+            'Corner Lock', 'YesNo', 'Warning')
+        if ($answer -ne 'Yes') { return }
+        try {
+            Save-Images $script:chosen
+            Write-Launcher
+            Remove-Item -LiteralPath $PauseFile, $LastFile -Force -ErrorAction SilentlyContinue
+            'on' | Set-Content -LiteralPath $AlwaysFile -Encoding ASCII
+        } catch {
+            [System.Windows.Forms.MessageBox]::Show("Something went wrong:`n$($_.Exception.Message)", 'Corner Lock') | Out-Null
+            return
+        }
+        Register-Relaunch $true
+        Start-Overlay
+        $form.Close()
+    })
+    $form.Controls.Add($alwaysBtn)
 
-    Start-Overlay
-    $form.Close()
-})
-$form.Controls.Add($lock)
+    $hint = New-Object System.Windows.Forms.Label
+    $hint.Text = 'Always on: no way out except the daily break.'
+    $hint.ForeColor = [System.Drawing.Color]::Gray
+    $hint.SetBounds(20, 345, 300, 40)
+    $form.Controls.Add($hint)
+} else {
+    $info = New-Object System.Windows.Forms.Label
+    $info.SetBounds(20, 230, 300, 50)
+    $form.Controls.Add($info)
+
+    $open = New-Object System.Windows.Forms.Button
+    $open.Text = 'Open the Menologio (readings)'
+    $open.SetBounds(20, 285, 300, 36)
+    $open.Add_Click({ Start-Process $MenologioUrl })
+    $form.Controls.Add($open)
+
+    $code = New-Object System.Windows.Forms.TextBox
+    $code.MaxLength = 6
+    $code.TextAlign = 'Center'
+    $code.SetBounds(20, 330, 300, 30)
+    $form.Controls.Add($code)
+
+    $go = New-Object System.Windows.Forms.Button
+    $go.Text = 'Break for 10 minutes'
+    $go.SetBounds(20, 372, 300, 44)
+    $go.Add_Click({
+        switch (Start-Unlock $code.Text) {
+            'ok'    { $code.Text = ''; [System.Windows.Forms.MessageBox]::Show('Break started: 10 minutes.', 'Corner Lock') | Out-Null }
+            'wrong' { [System.Windows.Forms.MessageBox]::Show("That code is not right for today.", 'Corner Lock') | Out-Null }
+            'used'  { [System.Windows.Forms.MessageBox]::Show("Today's break is already used.", 'Corner Lock') | Out-Null }
+        }
+        Update-Status
+    })
+    $form.Controls.Add($go)
+
+    function Update-Status {
+        $paused = Test-Paused
+        $used = Test-UnlockUsedToday
+        $code.Enabled = (-not $paused) -and (-not $used)
+        $go.Enabled = (-not $paused) -and (-not $used)
+        if ($paused) {
+            $info.Text = "Break: the corners are back in $(Format-Left (Get-PauseUntil)).`nYou can change images now."
+        } elseif ($used) {
+            $info.Text = "Always on. Today's break is used. The next one opens tomorrow."
+        } else {
+            $info.Text = "Always on. Read today's readings in the Menologio: it then shows a code for a 10-minute break."
+        }
+    }
+    Update-Status
+    $tick = New-Object System.Windows.Forms.Timer
+    $tick.Interval = 5000
+    $tick.Add_Tick({ Update-Status })
+    $tick.Start()
+}
 
 $form.ShowDialog() | Out-Null

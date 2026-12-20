@@ -3,6 +3,7 @@ package com.sage.cornerlock;
 import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.content.ActivityNotFoundException;
 import android.content.ClipData;
 import android.content.Intent;
 import android.content.pm.PackageManager;
@@ -15,9 +16,13 @@ import android.os.Handler;
 import android.os.Looper;
 import android.provider.MediaStore;
 import android.provider.Settings;
+import android.text.InputFilter;
+import android.text.InputType;
 import android.view.Gravity;
+import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
+import android.widget.EditText;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -40,6 +45,11 @@ public class MainActivity extends Activity {
     private LinearLayout previews;
     private Button chooseBtn;
     private Button lockBtn;
+    private Button alwaysBtn;
+    private LinearLayout unlockBox;
+    private TextView unlockInfo;
+    private EditText codeInput;
+    private Button unlockBtn;
     private final Button[] sizeBtns = new Button[Lock.SIZE_DP.length];
     private TextView status;
     private String previewKey = "";
@@ -69,7 +79,8 @@ public class MainActivity extends Activity {
         root.addView(title);
 
         TextView sub = new TextView(this);
-        sub.setText("Puts your images in the four corners of the screen for 24 hours.\n"
+        sub.setText("Puts your images in the four corners of the screen: for 24 hours, or always on "
+                + "with one 10-minute break a day after the readings.\n"
                 + "Pick 1 image for all corners, or up to 4 (one per corner). Animated GIFs move.\n"
                 + "The preview is the real size.");
         sub.setGravity(Gravity.CENTER);
@@ -113,6 +124,38 @@ public class MainActivity extends Activity {
         wide2.topMargin = Math.round(8 * d);
         root.addView(lockBtn, wide2);
 
+        alwaysBtn = new Button(this);
+        alwaysBtn.setText("Always on (10-minute break a day)");
+        alwaysBtn.setOnClickListener(v -> onAlwaysPressed());
+        LinearLayout.LayoutParams wide3 = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        wide3.topMargin = Math.round(8 * d);
+        root.addView(alwaysBtn, wide3);
+
+        // Shown only while "always on" is set: how to get the daily break.
+        unlockBox = new LinearLayout(this);
+        unlockBox.setOrientation(LinearLayout.VERTICAL);
+        unlockBox.setPadding(0, Math.round(24 * d), 0, 0);
+        unlockInfo = new TextView(this);
+        unlockInfo.setGravity(Gravity.CENTER);
+        unlockBox.addView(unlockInfo);
+        Button menologioBtn = new Button(this);
+        menologioBtn.setText("Open the Menologio (readings)");
+        menologioBtn.setOnClickListener(v -> openMenologio());
+        unlockBox.addView(menologioBtn);
+        codeInput = new EditText(this);
+        codeInput.setHint("6-digit code from the Menologio");
+        codeInput.setInputType(InputType.TYPE_CLASS_NUMBER);
+        codeInput.setFilters(new InputFilter[]{new InputFilter.LengthFilter(6)});
+        codeInput.setGravity(Gravity.CENTER);
+        unlockBox.addView(codeInput);
+        unlockBtn = new Button(this);
+        unlockBtn.setText("Break for 10 minutes");
+        unlockBtn.setOnClickListener(v -> onUnlockPressed(codeInput.getText().toString()));
+        unlockBox.addView(unlockBtn);
+        root.addView(unlockBox, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
         status = new TextView(this);
         status.setGravity(Gravity.CENTER);
         status.setTextSize(16);
@@ -128,11 +171,30 @@ public class MainActivity extends Activity {
                 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 0);
         }
+        handleIntent(getIntent());
+    }
+
+    @Override protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        handleIntent(intent);
+    }
+
+    /** cornerlock://unlock?code=123456, opened from the Menologio page. */
+    private void handleIntent(Intent intent) {
+        Uri u = intent == null ? null : intent.getData();
+        if (u == null || !"cornerlock".equals(u.getScheme())) return;
+        intent.setData(null);   // handle it once
+        String code = u.getQueryParameter("code");
+        if (code != null) {
+            codeInput.setText(code);
+            onUnlockPressed(code);
+        }
     }
 
     @Override protected void onResume() {
         super.onResume();
-        if (Lock.active(this)) {
+        if (Lock.enforced(this)) {
             if (!Settings.canDrawOverlays(this)) askOverlayPermission(true);
             Lock.startService(this); // make sure it's running
         }
@@ -144,8 +206,15 @@ public class MainActivity extends Activity {
         handler.removeCallbacks(refresher);
     }
 
+    /** Choices (images, size, locking) are open when nothing is enforced, or during the daily break. */
+    private boolean editable() {
+        return !Lock.enforced(this) || Lock.paused(this);
+    }
+
     private void refresh() {
-        boolean locked = Lock.active(this);
+        boolean always = Lock.alwaysOn(this);
+        boolean paused = Lock.paused(this);
+        boolean editable = editable();
         int sel = Lock.sizeIndex(this);
         int n = Lock.imageCount(this);
 
@@ -155,13 +224,33 @@ public class MainActivity extends Activity {
             rebuildPreviews(sel, n);
         }
 
-        chooseBtn.setEnabled(!locked);
-        lockBtn.setEnabled(!locked);
+        chooseBtn.setEnabled(editable);
+        lockBtn.setEnabled(editable);
+        lockBtn.setVisibility(always ? View.GONE : View.VISIBLE);
+        alwaysBtn.setEnabled(editable);
+        alwaysBtn.setVisibility(always ? View.GONE : View.VISIBLE);
+        unlockBox.setVisibility(always ? View.VISIBLE : View.GONE);
         for (int i = 0; i < sizeBtns.length; i++) {
-            sizeBtns[i].setText(i == sel ? "✓ " + Lock.SIZE_NAMES[i] : Lock.SIZE_NAMES[i]);
-            sizeBtns[i].setEnabled(!locked);
+            sizeBtns[i].setText(i == sel ? "\u2713 " + Lock.SIZE_NAMES[i] : Lock.SIZE_NAMES[i]);
+            sizeBtns[i].setEnabled(editable);
         }
-        if (locked) {
+
+        if (always) {
+            boolean used = Lock.unlockUsedToday(this);
+            codeInput.setEnabled(!paused && !used);
+            unlockBtn.setEnabled(!paused && !used);
+            if (paused) {
+                long left = Lock.pauseUntil(this) - System.currentTimeMillis();
+                status.setText("Break: the corners are back in " + Lock.remainingText(left) + ".");
+                unlockInfo.setText("You can change images and size during the break.");
+            } else if (used) {
+                status.setText("Always on.");
+                unlockInfo.setText("Today's break is used. The next one opens tomorrow.");
+            } else {
+                status.setText("Always on.");
+                unlockInfo.setText("Read today's readings in the Menologio. It then shows a code for a 10-minute break.");
+            }
+        } else if (Lock.timedLock(this)) {
             long left = Lock.until(this) - System.currentTimeMillis();
             status.setText("Locked. " + Lock.remainingText(left) + " left.");
         } else {
@@ -204,7 +293,7 @@ public class MainActivity extends Activity {
     @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
         if (requestCode != REQ_PICK || resultCode != RESULT_OK || data == null) return;
-        if (Lock.active(this)) return;
+        if (!editable()) return;
 
         List<Uri> uris = new ArrayList<>();
         ClipData clip = data.getClipData();
@@ -279,6 +368,53 @@ public class MainActivity extends Activity {
                     refresh();
                 })
                 .show();
+    }
+
+    private void onAlwaysPressed() {
+        if (!Settings.canDrawOverlays(this)) {
+            askOverlayPermission(false);
+            return;
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("Always on?")
+                .setMessage("The images stay in your screen corners all the time. The only break is 10 minutes "
+                        + "once a day, and only with the code the Menologio shows after the day's readings.\n\n"
+                        + "The app has no off switch. Only uninstalling it removes this.")
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Always on", (dlg, which) -> {
+                    Lock.startAlways(this);
+                    Lock.startService(this);
+                    refresh();
+                })
+                .show();
+    }
+
+    private void onUnlockPressed(String code) {
+        Lock.Unlock r = Lock.unlock(this, code);
+        switch (r) {
+            case OK:
+                Lock.startService(this);   // the service takes the corners off for 10 minutes
+                codeInput.setText("");
+                Toast.makeText(this, "Break started: 10 minutes.", Toast.LENGTH_LONG).show();
+                break;
+            case WRONG_CODE:
+                Toast.makeText(this, "That code is not right for today.", Toast.LENGTH_LONG).show();
+                break;
+            case ALREADY_USED:
+                Toast.makeText(this, "Today's break is already used.", Toast.LENGTH_LONG).show();
+                break;
+            default:
+                break;
+        }
+        refresh();
+    }
+
+    private void openMenologio() {
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(Lock.MENOLOGIO_URL)));
+        } catch (ActivityNotFoundException e) {
+            Toast.makeText(this, "No browser found.", Toast.LENGTH_LONG).show();
+        }
     }
 
     private void askOverlayPermission(boolean lockRunning) {

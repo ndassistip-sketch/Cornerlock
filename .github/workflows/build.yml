@@ -13,6 +13,23 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+      - name: Unlock codes match the Menologio page
+        run: |
+          mkdir -p /tmp/uc && cat > /tmp/uc/Check.java <<'JAVA'
+          package com.sage.cornerlock;
+          public class Check {
+              public static void main(String[] a) {
+                  String[][] want = {{"2026-12-21","198847"},{"2026-12-22","748259"},{"2027-01-01","893086"},{"2026-02-28","190862"},{"2030-07-04","367117"}};
+                  for (String[] w : want) {
+                      String got = UnlockCode.forDate(w[0]);
+                      System.out.println(w[0] + " -> " + got);
+                      if (!got.equals(w[1])) throw new RuntimeException("Wrong code for " + w[0]);
+                  }
+              }
+          }
+          JAVA
+          javac -d /tmp/uc/out app/src/main/java/com/sage/cornerlock/UnlockCode.java /tmp/uc/Check.java
+          java -cp /tmp/uc/out com.sage.cornerlock.Check
       - name: Build
         run: |
           chmod +x gradlew
@@ -48,4 +65,37 @@ jobs:
             $a = $load.Invoke($null, @($f.FullName))
             if ($a.Frames.Count -ne 1) { throw "Could not load $($f.Name)" }
           }
+          'OK'
+      - name: Script syntax, unlock codes and pause file
+        shell: powershell
+        run: |
+          $path = (Resolve-Path windows/CornerLock.ps1).Path
+          $errs = $null; $tokens = $null
+          [System.Management.Automation.Language.Parser]::ParseFile($path, [ref]$tokens, [ref]$errs) | Out-Null
+          if ($errs.Count -gt 0) { $errs | ForEach-Object { $_.ToString() }; throw 'PowerShell syntax errors' }
+
+          $src = Get-Content $path -Raw
+          $secret = [regex]::Match($src, '(?m)^\$UnlockSecret = .*$').Value
+          $fn = [regex]::Match($src, '(?s)function Get-UnlockCode.*?\r?\n}\r?\n').Value
+          if (-not $secret -or -not $fn) { throw 'Get-UnlockCode not found' }
+          Invoke-Expression $secret
+          Invoke-Expression $fn
+          $want = @{ '2026-12-21'='198847'; '2026-12-22'='748259'; '2027-01-01'='893086'; '2026-02-28'='190862'; '2030-07-04'='367117' }
+          foreach ($d in $want.Keys) {
+            $got = Get-UnlockCode $d
+            "$d -> $got"
+            if ($got -ne $want[$d]) { throw "Wrong code for $d (want $($want[$d]))" }
+          }
+
+          $m = [regex]::Match($src, "(?s)-TypeDefinition @'\r?\n(.*?)\r?\n'@")
+          Add-Type -ReferencedAssemblies System.Windows.Forms, System.Drawing -TypeDefinition $m.Groups[1].Value
+          $flags = [Reflection.BindingFlags]'NonPublic, Static'
+          $isPaused = [CornerLock.Overlay].GetMethod('IsPaused', $flags)
+          $f = Join-Path $env:TEMP 'pause.txt'
+          Remove-Item $f -ErrorAction SilentlyContinue
+          if ($isPaused.Invoke($null, @($f))) { throw 'No file must mean not paused' }
+          [datetime]::UtcNow.AddMinutes(5).ToString('o') | Set-Content $f
+          if (-not $isPaused.Invoke($null, @($f))) { throw 'Future time must mean paused' }
+          [datetime]::UtcNow.AddMinutes(-5).ToString('o') | Set-Content $f
+          if ($isPaused.Invoke($null, @($f))) { throw 'Past time must mean not paused' }
           'OK'
