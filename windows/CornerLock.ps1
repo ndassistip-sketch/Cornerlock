@@ -760,15 +760,22 @@ namespace CornerLockGate
     $small.SetBounds($cx + 140, 560, 260, 48)
     $gateForm.Controls.Add($small)
 
-    $small.Add_Click({ $gateForm.WindowState = 'Minimized' })
-    $mino.Add_Click({
+    # A browser needs a few seconds before its window shows the page title, so don't minimize browsers right after opening one.
+    $script:grace = [datetime]::MinValue
+    function Open-Menologio {
+        $script:grace = [datetime]::UtcNow.AddSeconds(25)
         $gateForm.WindowState = 'Minimized'
         try { Start-Process $MenologioUrl } catch { }
-    })
+    }
+    $small.Add_Click({ $gateForm.WindowState = 'Minimized' })
+    $mino.Add_Click({ Open-Menologio })
     $wa.Add_Click({
+        $script:grace = [datetime]::UtcNow.AddSeconds(25)
         $gateForm.WindowState = 'Minimized'
         try { Start-Process 'whatsapp:' -ErrorAction Stop } catch { try { Start-Process 'https://web.whatsapp.com' } catch { } }
     })
+    # The Menologio opens by itself when the gate starts.
+    $gateForm.Add_Shown({ Open-Menologio })
     # Alt+F4 and "End task" are refused until the time is up; log-off and shutdown are not blocked.
     $gateForm.Add_FormClosing({
         param($sender, $e)
@@ -802,6 +809,7 @@ namespace CornerLockGate
         if ($fg -eq $null -or [string]::IsNullOrEmpty($fg[1])) { return }
         if ($skipClass -contains $fg[2] -or $skipProc -contains $fg[3]) { return }
         if ($fg[3] -match '^(?i)whatsapp' -or $fg[1] -match 'WhatsApp' -or $fg[1] -match 'Menologio') { return }
+        if ([datetime]::UtcNow -lt $script:grace -and $fg[3] -match '^(?i)(chrome|msedge|firefox|brave|opera|vivaldi)$') { return }
         [CornerLockGate.Win]::Minimize([long]$fg[0])
     })
     $watch.Start()

@@ -74,6 +74,7 @@ public class GateActivity extends Activity {
 
         setContentView(root);
         hideBars();
+        if (Gate.takeAutoOpen(this)) openMenologio();   // once per gate; Chrome is allowed during the gate
     }
 
     private TextView text(String s, int sp, boolean bold) {

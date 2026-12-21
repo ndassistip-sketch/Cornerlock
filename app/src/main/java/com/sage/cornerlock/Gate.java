@@ -26,6 +26,15 @@ final class Gate {
         return c.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
     }
 
+    /** True once, for each gate: the Menologio is opened by itself when the gate starts. */
+    static boolean takeAutoOpen(Context c) {
+        long s = start(c);
+        SharedPreferences p = prefs(c);
+        if (p.getLong("gate_opened", 0) == s) return false;
+        p.edit().putLong("gate_opened", s).apply();
+        return true;
+    }
+
     static long start(Context c) { return prefs(c).getLong(K_START, 0); }
 
     static boolean active(Context c) {
