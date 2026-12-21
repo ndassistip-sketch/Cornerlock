@@ -136,28 +136,16 @@ jobs:
           & icacls.exe $dir /remove:d ([Security.Principal.WindowsIdentity]::GetCurrent().Name) | Out-Null
           Remove-Item $dir -Recurse -Force
           'OK'
-      - name: Morning gate prayer check
+      - name: Morning gate window API
         shell: powershell
         run: |
           $src = Get-Content windows/CornerLock.ps1 -Raw
-          $pn = [regex]::Match($src, '(?m)^\$PadreNostro = .*$').Value
-          $f1 = [regex]::Match($src, '(?s)function ConvertTo-PrayerWords.*?\r?\n}\r?\n').Value
-          $f2 = [regex]::Match($src, '(?s)function Test-PadreNostro.*?\r?\n}\r?\n').Value
-          if (-not $pn -or -not $f1 -or -not $f2) { throw 'prayer functions not found' }
-          Invoke-Expression $pn; Invoke-Expression $f1; Invoke-Expression $f2
-          # The text as Sage wrote it (typos and all), plus accents and punctuation variations: all accepted
-          $o = [char]0xF2; $a = [char]0xE0; $i = [char]0xEC   # accents built from codes: this file is read as ANSI
-          $good = @(
-            "Padre nostro che sei nei cieli, sia santificato il tu${o} nome venga il tu${o} regno sia fatta la tua volonta come in cielo cosi in terra dacci oggi il nostro pane quotidiano e rimetti a noi i nostri debiti, come anche noi li rimettiamo hai nostri debitori, e non abbandonarci alla tentazione, ma liberaci dal male, amen",
-            "PADRE NOSTRO CHE SEI NEI CIELI sia santificato il tuo nome venga il tuo regno sia fatta la tua volont${a} come in cielo cos${i} in terra dacci oggi il nostro pane quotidiano e rimetti a noi i nostri debiti come anche noi li rimettiamo ai nostri debitori e non abbandonarci alla tentazione ma liberaci dal male amen"
-          )
-          foreach ($g in $good) { if (-not (Test-PadreNostro $g)) { throw "Should be accepted: $g" } }
-          $bad = @('', 'Padre nostro', 'Padre nostro che sei nei cieli sia santificato il tuo nome amen',
-                   ($good[0] + ' amen'), ($good[0] -replace 'pane', 'vino'))
-          foreach ($b in $bad) { if (Test-PadreNostro $b) { throw "Should be refused: $b" } }
-          'prayer OK'
           $m = [regex]::Matches($src, "(?s)-TypeDefinition @'\r?\n(.*?)\r?\n'@")
           if ($m.Count -ne 2) { throw "Expected 2 C# blocks, found $($m.Count)" }
           Add-Type -TypeDefinition $m[1].Groups[1].Value
           $fg = [CornerLockGate.Win]::Foreground()
           'gate window API compiled OK'
+          # idle counter exists and answers
+          Add-Type -ReferencedAssemblies System.Windows.Forms, System.Drawing -TypeDefinition $m[0].Groups[1].Value
+          $idle = [CornerLock.Overlay].GetMethod('IdleMs', [Reflection.BindingFlags]'NonPublic, Static').Invoke($null, @())
+          "idle ms: $idle"

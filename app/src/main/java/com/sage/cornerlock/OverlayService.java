@@ -5,8 +5,10 @@ import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Service;
+import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.pm.ServiceInfo;
 import android.graphics.PixelFormat;
 import android.os.Build;
@@ -34,9 +36,19 @@ public class OverlayService extends Service {
     private final List<View> views = new ArrayList<>();
     private WindowManager wm;
 
+    // Screen events feed the morning gate: leaving the phone idle for 8 hours, then unlocking it, starts the gate.
+    private final BroadcastReceiver screenReceiver = new BroadcastReceiver() {
+        @Override public void onReceive(Context context, Intent intent) {
+            String a = intent.getAction();
+            if (Intent.ACTION_SCREEN_OFF.equals(a)) Gate.touch(context);
+            else if (Intent.ACTION_USER_PRESENT.equals(a)) Gate.checkAfterUnlock(context);
+        }
+    };
+
     private final Runnable tick = new Runnable() {
         @Override public void run() {
             Context c = OverlayService.this;
+            Gate.markActive(c);
             if (!Lock.enforced(c)) {
                 finish();
                 return;
@@ -62,6 +74,10 @@ public class OverlayService extends Service {
         wm = getSystemService(WindowManager.class);
         NotificationChannel ch = new NotificationChannel(CHANNEL, "Corner Lock", NotificationManager.IMPORTANCE_LOW);
         getSystemService(NotificationManager.class).createNotificationChannel(ch);
+        IntentFilter f = new IntentFilter();
+        f.addAction(Intent.ACTION_SCREEN_OFF);
+        f.addAction(Intent.ACTION_USER_PRESENT);
+        registerReceiver(screenReceiver, f);
     }
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
@@ -71,6 +87,7 @@ public class OverlayService extends Service {
             finish();
             return START_NOT_STICKY;
         }
+        Gate.checkAfterUnlock(this);
         handler.removeCallbacks(tick);
         handler.post(tick);
         return START_STICKY;
@@ -164,6 +181,7 @@ public class OverlayService extends Service {
     }
 
     @Override public void onDestroy() {
+        try { unregisterReceiver(screenReceiver); } catch (RuntimeException ignored) { }
         handler.removeCallbacks(tick);
         removeOverlays();
         super.onDestroy();

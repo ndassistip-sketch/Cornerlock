@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gate_description">Used only during the 10-minute morning gate: it notices which app comes to the front and brings the gate screen back. It reads no content.</string>
+    <string name="gate_label">Corner Lock morning gate</string>
+</resources>

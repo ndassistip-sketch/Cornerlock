@@ -1,0 +1,123 @@
+package com.sage.cornerlock;
+
+import android.app.Activity;
+import android.content.ActivityNotFoundException;
+import android.content.Intent;
+import android.graphics.Color;
+import android.net.Uri;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.WindowManager;
+import android.widget.Button;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+
+/** Full-screen morning gate: ten minutes, then it lets go by itself. */
+public class GateActivity extends Activity {
+    private static final String PRAYER =
+            "Padre nostro che sei nei cieli, sia santificato il tuo nome, venga il tuo regno, "
+            + "sia fatta la tua volont\u00e0 come in cielo cos\u00ec in terra. Dacci oggi il nostro pane quotidiano "
+            + "e rimetti a noi i nostri debiti come anche noi li rimettiamo ai nostri debitori, "
+            + "e non abbandonarci alla tentazione, ma liberaci dal male. Amen.";
+
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private TextView countdown;
+
+    private final Runnable tick = new Runnable() {
+        @Override public void run() {
+            if (!Gate.active(GateActivity.this)) { finish(); return; }
+            long s = Gate.remainingMs(GateActivity.this) / 1000;
+            countdown.setText(String.format("%d:%02d", s / 60, s % 60));
+            handler.postDelayed(this, 500);
+        }
+    };
+
+    @Override protected void onCreate(Bundle b) {
+        super.onCreate(b);
+        if (!Gate.active(this)) { finish(); return; }
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        setShowWhenLocked(true);
+
+        float d = getResources().getDisplayMetrics().density;
+        int pad = Math.round(24 * d);
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setGravity(Gravity.CENTER_HORIZONTAL);
+        root.setBackgroundColor(Color.rgb(24, 20, 16));
+        root.setPadding(pad, pad * 2, pad, pad);
+
+        TextView title = text("Prima di tutto la preghiera", 26, true);
+        root.addView(title);
+
+        countdown = text("10:00", 48, true);
+        root.addView(countdown);
+
+        TextView prayer = text(PRAYER, 18, false);
+        ScrollView sv = new ScrollView(this);
+        sv.addView(prayer);
+        root.addView(sv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        Button menologio = new Button(this);
+        menologio.setText("Menologio");
+        menologio.setOnClickListener(v -> openMenologio());
+        root.addView(menologio);
+
+        Button whatsapp = new Button(this);
+        whatsapp.setText("WhatsApp");
+        whatsapp.setOnClickListener(v -> openWhatsApp());
+        root.addView(whatsapp);
+
+        setContentView(root);
+        hideBars();
+    }
+
+    private TextView text(String s, int sp, boolean bold) {
+        TextView t = new TextView(this);
+        t.setText(s);
+        t.setTextSize(sp);
+        t.setTextColor(Color.rgb(236, 226, 205));
+        t.setGravity(Gravity.CENTER);
+        t.setPadding(0, 16, 0, 16);
+        if (bold) t.setTypeface(t.getTypeface(), android.graphics.Typeface.BOLD);
+        return t;
+    }
+
+    private void hideBars() {
+        getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_FULLSCREEN
+                | View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN);
+    }
+
+    private void openMenologio() {
+        try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(Lock.MENOLOGIO_URL))); }
+        catch (ActivityNotFoundException ignored) { }
+    }
+
+    private void openWhatsApp() {
+        for (String pkg : new String[]{"com.whatsapp", "com.whatsapp.w4b"}) {
+            Intent i = getPackageManager().getLaunchIntentForPackage(pkg);
+            if (i != null) { startActivity(i); return; }
+        }
+        try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://web.whatsapp.com"))); }
+        catch (ActivityNotFoundException ignored) { }
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        hideBars();
+        handler.post(tick);
+    }
+
+    @Override protected void onPause() {
+        handler.removeCallbacks(tick);
+        super.onPause();
+    }
+
+    @Override public void onBackPressed() { /* no way out until the ten minutes are over */ }
+}

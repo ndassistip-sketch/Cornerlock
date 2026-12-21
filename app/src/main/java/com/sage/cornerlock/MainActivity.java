@@ -50,6 +50,8 @@ public class MainActivity extends Activity {
     private TextView unlockInfo;
     private EditText codeInput;
     private Button unlockBtn;
+    private TextView gateInfo;
+    private Button gateBtn;
     private final Button[] sizeBtns = new Button[Lock.SIZE_DP.length];
     private TextView status;
     private String previewKey = "";
@@ -139,6 +141,14 @@ public class MainActivity extends Activity {
         unlockInfo = new TextView(this);
         unlockInfo.setGravity(Gravity.CENTER);
         unlockBox.addView(unlockInfo);
+        gateInfo = new TextView(this);
+        gateInfo.setGravity(Gravity.CENTER);
+        gateInfo.setPadding(0, Math.round(8 * d), 0, 0);
+        unlockBox.addView(gateInfo);
+        gateBtn = new Button(this);
+        gateBtn.setText("Morning gate: allow in Accessibility");
+        gateBtn.setOnClickListener(v -> startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
+        unlockBox.addView(gateBtn);
         Button menologioBtn = new Button(this);
         menologioBtn.setText("Open the Menologio (readings)");
         menologioBtn.setOnClickListener(v -> openMenologio());
@@ -230,6 +240,12 @@ public class MainActivity extends Activity {
         alwaysBtn.setEnabled(editable);
         alwaysBtn.setVisibility(always ? View.GONE : View.VISIBLE);
         unlockBox.setVisibility(always ? View.VISIBLE : View.GONE);
+        boolean gateOn = Gate.serviceEnabled(this);
+        gateBtn.setVisibility(gateOn ? View.GONE : View.VISIBLE);
+        gateInfo.setText(Gate.active(this)
+                ? "Morning gate is on."
+                : gateOn ? "Morning gate ready: after 8 hours unused, the first unlock starts 10 minutes of prayer."
+                         : "Morning gate is off: turn on \"Corner Lock morning gate\" in Accessibility.");
         for (int i = 0; i < sizeBtns.length; i++) {
             sizeBtns[i].setText(i == sel ? "\u2713 " + Lock.SIZE_NAMES[i] : Lock.SIZE_NAMES[i]);
             sizeBtns[i].setEnabled(editable);
