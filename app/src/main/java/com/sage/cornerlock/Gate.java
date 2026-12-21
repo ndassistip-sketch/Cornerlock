@@ -35,6 +35,14 @@ final class Gate {
         return true;
     }
 
+    static long lastActive(Context c) { return prefs(c).getLong(K_LAST, 0); }
+
+    /** Starts the ten minutes right now (the self-test button in the app). */
+    static void startNow(Context c) {
+        prefs(c).edit().putLong(K_START, System.currentTimeMillis()).apply();
+        show(c);
+    }
+
     static long start(Context c) { return prefs(c).getLong(K_START, 0); }
 
     static boolean active(Context c) {

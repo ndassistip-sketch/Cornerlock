@@ -52,6 +52,7 @@ public class MainActivity extends Activity {
     private Button unlockBtn;
     private TextView gateInfo;
     private Button gateBtn;
+    private Button gateTestBtn;
     private final Button[] sizeBtns = new Button[Lock.SIZE_DP.length];
     private TextView status;
     private String previewKey = "";
@@ -149,6 +150,15 @@ public class MainActivity extends Activity {
         gateBtn.setText("Morning gate: allow in Accessibility");
         gateBtn.setOnClickListener(v -> startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
         unlockBox.addView(gateBtn);
+        gateTestBtn = new Button(this);
+        gateTestBtn.setText("Start the morning gate now (test, 10 minutes)");
+        gateTestBtn.setOnClickListener(v -> new AlertDialog.Builder(this)
+                .setTitle("Start the gate now?")
+                .setMessage("It lasts 10 minutes and can't be closed before. Only WhatsApp, Chrome and calls stay usable.")
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Start", (dlg, which) -> Gate.startNow(this))
+                .show());
+        unlockBox.addView(gateTestBtn);
         Button menologioBtn = new Button(this);
         menologioBtn.setText("Open the Menologio (readings)");
         menologioBtn.setOnClickListener(v -> openMenologio());
@@ -242,10 +252,13 @@ public class MainActivity extends Activity {
         unlockBox.setVisibility(always ? View.VISIBLE : View.GONE);
         boolean gateOn = Gate.serviceEnabled(this);
         gateBtn.setVisibility(gateOn ? View.GONE : View.VISIBLE);
-        gateInfo.setText(Gate.active(this)
+        long idle = Gate.lastActive(this) == 0 ? -1 : (System.currentTimeMillis() - Gate.lastActive(this)) / 60000;
+        String usedAgo = idle < 0 ? "not recorded yet" : (idle / 60) + "h " + (idle % 60) + "m ago";
+        gateInfo.setText((Gate.active(this)
                 ? "Morning gate is on."
                 : gateOn ? "Morning gate ready: after 8 hours unused, the first unlock starts 10 minutes of prayer."
-                         : "Morning gate is off: turn on \"Corner Lock morning gate\" in Accessibility.");
+                         : "Morning gate: starts after 8 hours unused. For other apps to be pushed back, turn on \"Corner Lock morning gate\" in Accessibility.")
+                + "\nLast use recorded: " + usedAgo + ".");
         for (int i = 0; i < sizeBtns.length; i++) {
             sizeBtns[i].setText(i == sel ? "\u2713 " + Lock.SIZE_NAMES[i] : Lock.SIZE_NAMES[i]);
             sizeBtns[i].setEnabled(editable);
