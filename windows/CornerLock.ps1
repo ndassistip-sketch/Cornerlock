@@ -6,7 +6,7 @@
 # The images sit in the four corners of every screen, click-through,
 # and are relaunched every minute (also after a restart).
 
-param([switch]$Overlay)
+param([switch]$Overlay, [switch]$Gate)
 
 $AppDir   = Join-Path $env:LOCALAPPDATA 'CornerLock'
 $LockFile = Join-Path $AppDir 'until.txt'
@@ -19,6 +19,13 @@ $TaskName = 'CornerLock'
 $Hours    = 24
 $MaxImages = 4
 $PauseMinutes = 10
+$GateTask    = 'CornerLockGate'
+$GateVbs     = Join-Path $AppDir 'run-gate.vbs'
+$GateFile    = Join-Path $AppDir 'gate-date.txt'    # date the morning gate was cleared
+$GateStart   = Join-Path $AppDir 'gate-start.txt'   # when today's gate first opened (UTC)
+$GateMaxHours = 3                                   # safety valve: the gate lets go after this long
+# Words only (accents, capitals and punctuation are ignored). Typing it is what clears the gate.
+$PadreNostro = 'Padre nostro che sei nei cieli, sia santificato il tuo nome, venga il tuo regno, sia fatta la tua volonta come in cielo cosi in terra. Dacci oggi il nostro pane quotidiano e rimetti a noi i nostri debiti come anche noi li rimettiamo ai nostri debitori, e non abbandonarci alla tentazione, ma liberaci dal male. Amen.'
 $MenologioUrl = 'https://claude.ai/artifact/DirxjtWFD137rJtQLVvUcS'
 # Same secret as the Menologio page and the Android app. A speed bump, not security: it sits in the page's source.
 $UnlockSecret = 'menologio-cornerlock-8f3a1c'
@@ -41,6 +48,26 @@ function Remove-Lock {
 }
 
 function Test-Always { return (Test-Path -LiteralPath $AlwaysFile) }
+
+# Letters only, lower case, no accents: "Così," and "cosi" are the same word. "hai nostri" is accepted for "ai nostri".
+function ConvertTo-PrayerWords([string]$text) {
+    $d = $text.Normalize([Text.NormalizationForm]::FormD)
+    $sb = New-Object Text.StringBuilder
+    foreach ($ch in $d.ToCharArray()) {
+        if ([Globalization.CharUnicodeInfo]::GetUnicodeCategory($ch) -ne [Globalization.UnicodeCategory]::NonSpacingMark) { [void]$sb.Append($ch) }
+    }
+    $words = @([regex]::Matches($sb.ToString().ToLowerInvariant(), '[a-z]+') | ForEach-Object { $_.Value })
+    return (($words -join ' ') -replace '\bhai nostri\b', 'ai nostri')
+}
+
+function Test-PadreNostro([string]$typed) {
+    return ((ConvertTo-PrayerWords $typed) -eq (ConvertTo-PrayerWords $PadreNostro))
+}
+
+function Test-GateDoneToday {
+    if (-not (Test-Path -LiteralPath $GateFile)) { return $false }
+    return ((Get-Content -LiteralPath $GateFile -Raw).Trim() -eq (Get-IsoToday))
+}
 
 function Get-IsoToday {
     return (Get-Date).ToString('yyyy-MM-dd', [Globalization.CultureInfo]::InvariantCulture)
@@ -608,6 +635,190 @@ namespace CornerLock
     exit
 }
 
+# ---------------------------------------------------------------- morning gate
+# At log-on a full-screen window stays up until the Padre nostro is typed. It can be minimized, never closed.
+# While it is minimized only the Menologio and WhatsApp windows can be used: anything else is minimized again.
+if ($Gate) {
+    $created = $false
+    $gateMutex = New-Object System.Threading.Mutex($true, 'Local\CornerLockGate', [ref]$created)
+    if (-not $created) { exit }
+    if (-not (Test-Always) -or (Test-GateDoneToday)) { exit }
+
+    # Failsafe: the clock starts the first time the gate opens today and survives restarts of the gate.
+    $today = Get-IsoToday
+    $first = [datetime]::UtcNow
+    if (Test-Path -LiteralPath $GateStart) {
+        try {
+            $parts = (Get-Content -LiteralPath $GateStart -Raw).Trim().Split('|')
+            if ($parts[0] -eq $today) { $first = [datetime]::Parse($parts[1], [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::RoundtripKind).ToUniversalTime() }
+        } catch { }
+    }
+    ($today + '|' + $first.ToString('o')) | Set-Content -LiteralPath $GateStart -Encoding ASCII
+    $script:deadline = $first.AddHours($GateMaxHours)
+
+    Add-Type -TypeDefinition @'
+using System;
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.Text;
+
+namespace CornerLockGate
+{
+    public static class Win
+    {
+        [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder sb, int n);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder sb, int n);
+        [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+        [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int cmd);
+
+        // handle, title, class, process name of the window in front.
+        public static string[] Foreground()
+        {
+            IntPtr h = GetForegroundWindow();
+            if (h == IntPtr.Zero) return null;
+            StringBuilder t = new StringBuilder(256), c = new StringBuilder(256);
+            GetWindowText(h, t, 256);
+            GetClassName(h, c, 256);
+            uint pid; GetWindowThreadProcessId(h, out pid);
+            string proc = "";
+            try { proc = Process.GetProcessById((int)pid).ProcessName; } catch { }
+            return new string[] { h.ToInt64().ToString(), t.ToString(), c.ToString(), proc };
+        }
+
+        public static void Minimize(long handle) { ShowWindow(new IntPtr(handle), 6); }
+    }
+}
+'@
+
+    [System.Windows.Forms.Application]::EnableVisualStyles()
+    $script:unlocked = $false
+    $gateForm = New-Object System.Windows.Forms.Form
+    $gateForm.Text = 'Corner Lock'
+    $gateForm.FormBorderStyle = 'None'
+    $gateForm.WindowState = 'Maximized'
+    $gateForm.TopMost = $true
+    $gateForm.ShowInTaskbar = $true
+    $gateForm.BackColor = [System.Drawing.Color]::FromArgb(24, 20, 16)
+    $gateForm.ForeColor = [System.Drawing.Color]::FromArgb(236, 226, 205)
+    $gateForm.Font = New-Object System.Drawing.Font('Georgia', 16)
+
+    $screen = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+    $cx = [int]($screen.Width / 2)
+
+    $title = New-Object System.Windows.Forms.Label
+    $title.Text = 'Prima di tutto la preghiera'
+    $title.Font = New-Object System.Drawing.Font('Georgia', 30, [System.Drawing.FontStyle]::Bold)
+    $title.TextAlign = 'MiddleCenter'
+    $title.SetBounds($cx - 500, 80, 1000, 70)
+    $gateForm.Controls.Add($title)
+
+    $say = New-Object System.Windows.Forms.Label
+    $say.Text = "Fai la regola del mattino nel Menologio.`nPoi scrivi il Padre nostro qui sotto, a mano: il computer si libera."
+    $say.TextAlign = 'MiddleCenter'
+    $say.SetBounds($cx - 500, 170, 1000, 90)
+    $gateForm.Controls.Add($say)
+
+    $box = New-Object System.Windows.Forms.TextBox
+    $box.Multiline = $true
+    $box.ShortcutsEnabled = $false      # no pasting
+    $box.ScrollBars = 'Vertical'
+    $box.Font = New-Object System.Drawing.Font('Georgia', 18)
+    $box.SetBounds($cx - 400, 290, 800, 230)
+    $gateForm.Controls.Add($box)
+
+    $ok = New-Object System.Windows.Forms.Button
+    $ok.Text = 'Sblocca'
+    $ok.Enabled = $false
+    $ok.ForeColor = [System.Drawing.Color]::Black
+    $ok.SetBounds($cx - 400, 540, 800, 52)
+    $gateForm.Controls.Add($ok)
+
+    $mino = New-Object System.Windows.Forms.Button
+    $mino.Text = 'Menologio'
+    $mino.ForeColor = [System.Drawing.Color]::Black
+    $mino.SetBounds($cx - 400, 620, 260, 48)
+    $gateForm.Controls.Add($mino)
+
+    $wa = New-Object System.Windows.Forms.Button
+    $wa.Text = 'WhatsApp'
+    $wa.ForeColor = [System.Drawing.Color]::Black
+    $wa.SetBounds($cx - 130, 620, 260, 48)
+    $gateForm.Controls.Add($wa)
+
+    $small = New-Object System.Windows.Forms.Button
+    $small.Text = 'Riduci a icona'
+    $small.ForeColor = [System.Drawing.Color]::Black
+    $small.SetBounds($cx + 140, 620, 260, 48)
+    $gateForm.Controls.Add($small)
+
+    $note = New-Object System.Windows.Forms.Label
+    $note.Font = New-Object System.Drawing.Font('Segoe UI', 11)
+    $note.TextAlign = 'MiddleCenter'
+    $note.ForeColor = [System.Drawing.Color]::FromArgb(170, 160, 140)
+    $note.SetBounds($cx - 500, 700, 1000, 30)
+    $gateForm.Controls.Add($note)
+
+    function Clear-Gate([string]$why) {
+        Get-IsoToday | Set-Content -LiteralPath $GateFile -Encoding ASCII
+        $script:unlocked = $true
+        $gateForm.Close()
+    }
+
+    $box.Add_TextChanged({ $ok.Enabled = (Test-PadreNostro $box.Text) })
+    $ok.Add_Click({ if (Test-PadreNostro $box.Text) { Clear-Gate 'prayer' } })
+    $small.Add_Click({ $gateForm.WindowState = 'Minimized' })
+    $mino.Add_Click({
+        $gateForm.WindowState = 'Minimized'
+        try { Start-Process $MenologioUrl } catch { }
+    })
+    $wa.Add_Click({
+        $gateForm.WindowState = 'Minimized'
+        try { Start-Process 'whatsapp:' -ErrorAction Stop } catch { try { Start-Process 'https://web.whatsapp.com' } catch { } }
+    })
+    # Alt+F4 and "End task" are refused; log-off and shutdown are not blocked.
+    $gateForm.Add_FormClosing({
+        param($sender, $e)
+        if (-not $script:unlocked -and ($e.CloseReason -eq 'UserClosing' -or $e.CloseReason -eq 'TaskManagerClosing')) { $e.Cancel = $true }
+    })
+
+    $skipClass = @('Shell_TrayWnd', 'Shell_SecondaryTrayWnd', 'Progman', 'WorkerW', 'NotifyIconOverflowWindow',
+                   'TopLevelWindowForOverflowXamlIsland', 'XamlExplorerHostIslandWindow', 'Windows.UI.Core.CoreWindow')
+    $skipProc = @('consent', 'LockApp', 'LogonUI', 'SearchHost', 'StartMenuExperienceHost', 'ShellExperienceHost',
+                  'TextInputHost', 'SecurityHealthSystray')
+    # Other monitors: a black cover while the gate is up, so they can't be used instead.
+    $covers = @()
+    foreach ($sc in [System.Windows.Forms.Screen]::AllScreens) {
+        if ($sc.Primary) { continue }
+        $c = New-Object System.Windows.Forms.Form
+        $c.FormBorderStyle = 'None'; $c.StartPosition = 'Manual'; $c.Bounds = $sc.Bounds
+        $c.BackColor = [System.Drawing.Color]::Black; $c.TopMost = $true; $c.ShowInTaskbar = $false
+        $c.Add_FormClosing({ param($sender, $e) if (-not $script:unlocked -and $e.CloseReason -eq 'UserClosing') { $e.Cancel = $true } })
+        $c.Show()
+        $covers += $c
+    }
+    $watch = New-Object System.Windows.Forms.Timer
+    $watch.Interval = 700
+    $watch.Add_Tick({
+        if ([datetime]::UtcNow -ge $script:deadline) { Clear-Gate 'failsafe'; return }
+        $left = $script:deadline - [datetime]::UtcNow
+        $note.Text = ('Se non riesci, si libera da solo tra {0}h {1}m.' -f [int][Math]::Floor($left.TotalHours), $left.Minutes)
+        foreach ($c in $covers) { $c.Visible = ($gateForm.WindowState -ne 'Minimized') }
+        if ($gateForm.WindowState -ne 'Minimized') { $gateForm.TopMost = $true; return }
+        $fg = [CornerLockGate.Win]::Foreground()
+        if ($fg -eq $null -or [string]::IsNullOrEmpty($fg[1])) { return }
+        if ($skipClass -contains $fg[2] -or $skipProc -contains $fg[3]) { return }
+        if ($fg[3] -match '^(?i)whatsapp' -or $fg[1] -match 'WhatsApp' -or $fg[1] -match 'Menologio') { return }
+        [CornerLockGate.Win]::Minimize([long]$fg[0])
+    })
+    $watch.Start()
+
+    [void]$gateForm.ShowDialog()
+    foreach ($c in $covers) { $c.Dispose() }
+    $gateMutex.ReleaseMutex()
+    exit
+}
+
 # ---------------------------------------------------------------- button window
 function Save-Images($images) {
     New-Item -ItemType Directory -Force -Path $AppDir | Out-Null
@@ -628,6 +839,22 @@ function Protect-AppDir {
         $t = Get-ScheduledTask -TaskName $TaskName -ErrorAction Stop
         $t.Settings.Hidden = $true
         Set-ScheduledTask -InputObject $t -ErrorAction Stop | Out-Null
+    } catch { }
+}
+
+# The morning gate: runs at every log-on and once a minute (it exits at once when today's gate is cleared).
+function Register-Gate {
+    try {
+        $cmd = 'CreateObject("WScript.Shell").Run "powershell.exe -NoProfile -ExecutionPolicy Bypass -STA -WindowStyle Hidden -File ""' +
+               $Script + '"" -Gate", 0, False'
+        Set-Content -LiteralPath $GateVbs -Value $cmd -Encoding Unicode
+        $action   = New-ScheduledTaskAction -Execute 'wscript.exe' -Argument "`"$GateVbs`""
+        $triggers = @((New-ScheduledTaskTrigger -AtLogOn),
+                      (New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) -RepetitionInterval (New-TimeSpan -Minutes 1) -RepetitionDuration (New-TimeSpan -Days 3650)))
+        $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `
+                        -StartWhenAvailable -MultipleInstances IgnoreNew -Hidden
+        Register-ScheduledTask -TaskName $GateTask -Action $action -Trigger $triggers -Settings $settings -Force `
+            -ErrorAction Stop | Out-Null
     } catch { }
 }
 
@@ -679,6 +906,7 @@ if ($always -and (Test-Path $Vbs)) {
     # Opening the app again refreshes the installed copy and re-applies protection and hiding (takes full effect after a restart).
     try { if ($PSCommandPath -ne $Script) { Copy-Item -LiteralPath $PSCommandPath -Destination $Script -Force } } catch { }
     Protect-AppDir
+    Register-Gate
     Start-Overlay
 }
 
@@ -821,6 +1049,7 @@ if (-not $always) {
         }
         Register-Relaunch $true
         Protect-AppDir
+        Register-Gate
         Start-Overlay
         $form.Close()
     })
