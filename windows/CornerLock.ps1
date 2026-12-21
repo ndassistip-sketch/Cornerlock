@@ -24,7 +24,7 @@ $GateVbs     = Join-Path $AppDir 'run-gate.vbs'
 $GateStart   = Join-Path $AppDir 'gate-start.txt'   # UTC time the overlay saw the first input after 8+ hours unused
 $GateMinutes = 10
 # Shown on the gate to be prayed.
-$PadreNostro = 'Padre nostro che sei nei cieli, sia santificato il tuo nome, venga il tuo regno, sia fatta la tua volonta come in cielo cosi in terra. Dacci oggi il nostro pane quotidiano e rimetti a noi i nostri debiti come anche noi li rimettiamo ai nostri debitori, e non abbandonarci alla tentazione, ma liberaci dal male. Amen.'
+$PadreNostro = 'Padre nostro che sei nei cieli, sia santificato il tuo nome, venga il tuo regno, sia fatta la tua volont' + [char]0xE0 + ' come in cielo cos' + [char]0xEC + ' in terra. Dacci oggi il nostro pane quotidiano e rimetti a noi i nostri debiti come anche noi li rimettiamo ai nostri debitori, e non abbandonarci alla tentazione, ma liberaci dal male. Amen.'
 $MenologioUrl = 'https://claude.ai/artifact/DirxjtWFD137rJtQLVvUcS'
 # Same secret as the Menologio page and the Android app. A speed bump, not security: it sits in the page's source.
 $UnlockSecret = 'menologio-cornerlock-8f3a1c'
