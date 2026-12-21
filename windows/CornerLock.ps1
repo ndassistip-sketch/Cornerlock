@@ -79,7 +79,7 @@ function Start-Overlay {
 
 function Get-SavedImages {
     return @(Get-ChildItem -LiteralPath $AppDir -Filter 'image*.dat' -ErrorAction SilentlyContinue |
-             Sort-Object Name | ForEach-Object { $_.FullName })
+             Where-Object { $_.Length -gt 0 } | Sort-Object Name | ForEach-Object { $_.FullName })
 }
 
 function Format-Left([datetime]$untilUtc) {
@@ -105,6 +105,7 @@ using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
+using System.Diagnostics;
 using System.Drawing.Imaging;
 using System.IO;
 using System.Runtime.InteropServices;
@@ -210,6 +211,12 @@ namespace CornerLock
         static long untilTicks;
         static string imageDir, pauseFile, alwaysFile;
         static bool always, paused;
+        static string taskName = "CornerLock";
+        static string taskXml;
+        static DateTime boostUntil = DateTime.MinValue;
+        static CornerForm banner;
+        static int tickCount;
+        static readonly Dictionary<string, byte[]> snapshot = new Dictionary<string, byte[]>();
 
         // imageDir holds image1.dat .. image4.dat. alwaysFile exists while "always on" is set;
         // pauseFile holds the UTC time the daily break ends. untilUtcTicks only matters for the 24-hour lock.
@@ -223,6 +230,13 @@ namespace CornerLock
             always = !string.IsNullOrEmpty(alwaysFile) && File.Exists(alwaysFile);
             LoadSources();
             paused = IsPaused(pauseFile);
+            if (always)
+            {
+                SnapshotFiles();
+                int code;
+                string xml = RunTool("schtasks.exe", "/Query /TN " + taskName + " /XML", out code);
+                if (code == 0 && !string.IsNullOrEmpty(xml)) taskXml = xml;
+            }
             if (!paused) Build();
 
             // Housekeeping: end of lock, the daily break, screen changes, stay on top.
@@ -238,9 +252,15 @@ namespace CornerLock
                     Application.ExitThread();
                     return;
                 }
+                if (always && Guard()) return;
+                if (boostUntil != DateTime.MinValue)
+                {
+                    if (DateTime.UtcNow >= boostUntil) { boostUntil = DateTime.MinValue; CloseBanner(); if (!paused) Build(); return; }
+                    ShowBanner();
+                }
                 bool nowPaused = IsPaused(pauseFile);
                 if (nowPaused && !paused) { paused = true; Clear(); return; }
-                if (!nowPaused && paused) { paused = false; LoadSources(); Build(); return; }
+                if (!nowPaused && paused) { paused = false; LoadSources(); if (always) SnapshotFiles(); Build(); return; }
                 if (paused) return;
                 if (Layout() != layout) { Build(); return; }
                 foreach (Corner c in corners)
@@ -255,6 +275,140 @@ namespace CornerLock
             anim.Start();
 
             Application.Run();
+        }
+
+        // ---- anti-removal (always-on only): put back what was deleted, and make the corners bigger for 10 minutes
+
+        static string RunTool(string exe, string args, out int code)
+        {
+            code = -1;
+            try
+            {
+                ProcessStartInfo psi = new ProcessStartInfo(exe, args);
+                psi.UseShellExecute = false;
+                psi.CreateNoWindow = true;
+                psi.RedirectStandardOutput = true;
+                psi.RedirectStandardError = true;
+                using (Process p = Process.Start(psi))
+                {
+                    string o = p.StandardOutput.ReadToEnd();
+                    p.StandardError.ReadToEnd();
+                    p.WaitForExit(15000);
+                    code = p.HasExited ? p.ExitCode : -1;
+                    return o;
+                }
+            }
+            catch { return ""; }
+        }
+
+        // Remember every file of the state folder, except the break timer, so it can be put back.
+        static void SnapshotFiles()
+        {
+            try
+            {
+                foreach (string f in Directory.GetFiles(imageDir))
+                {
+                    string name = Path.GetFileName(f);
+                    if (name.Equals("pause.txt", StringComparison.OrdinalIgnoreCase)) continue;
+                    try { snapshot[name] = File.ReadAllBytes(f); } catch { }
+                }
+            }
+            catch { }
+        }
+
+        // Recreate the folder and any missing file. True if something had to be put back.
+        static bool RestoreFiles()
+        {
+            bool restored = false;
+            try
+            {
+                if (!Directory.Exists(imageDir)) { Directory.CreateDirectory(imageDir); restored = true; }
+                foreach (KeyValuePair<string, byte[]> kv in snapshot)
+                {
+                    string f = Path.Combine(imageDir, kv.Key);
+                    if (!File.Exists(f)) { try { File.WriteAllBytes(f, kv.Value); restored = true; } catch { } }
+                }
+            }
+            catch { }
+            return restored;
+        }
+
+        static void Protect()
+        {
+            int code;
+            RunTool("icacls.exe", "\"" + imageDir + "\" /deny \"" + Environment.UserDomainName + "\\" + Environment.UserName +
+                    ":(OI)(CI)(DE,DC)\"", out code);
+        }
+
+        static bool TaskExists()
+        {
+            int code;
+            RunTool("schtasks.exe", "/Query /TN " + taskName, out code);
+            return code == 0;
+        }
+
+        // Called every 2 seconds. Returns true if it rebuilt the overlay.
+        static bool Guard()
+        {
+            tickCount++;
+            bool tampered = RestoreFiles();
+            if (tampered) Protect();
+            if (tickCount % 5 == 0)
+            {
+                if (!TaskExists() && taskXml != null)
+                {
+                    string tmp = Path.Combine(Path.GetTempPath(), "cornerlock-task.xml");
+                    try
+                    {
+                        File.WriteAllText(tmp, taskXml, System.Text.Encoding.Unicode);
+                        int code;
+                        RunTool("schtasks.exe", "/Create /TN " + taskName + " /XML \"" + tmp + "\" /F", out code);
+                        File.Delete(tmp);
+                        tampered = true;
+                    }
+                    catch { }
+                }
+                else if (!tampered) SnapshotFiles();   // keep the copy current (images, last break day)
+            }
+            if (!tampered) return false;
+            boostUntil = DateTime.UtcNow.AddMinutes(10);
+            ShowBanner();
+            if (!paused) Build();
+            return true;
+        }
+
+        static void ShowBanner()
+        {
+            int secs = (int)Math.Max(0, (boostUntil - DateTime.UtcNow).TotalSeconds);
+            string text = "Corner Lock e' stato ripristinato. Angoli piu' grandi per " + (secs / 60) + ":" + (secs % 60).ToString("00");
+            Rectangle r = Screen.PrimaryScreen.Bounds;
+            int w = Math.Min(r.Width - 40, 720), h = 56;
+            Bitmap b = new Bitmap(w, h, PixelFormat.Format32bppPArgb);
+            using (Graphics g = Graphics.FromImage(b))
+            using (Brush back = new SolidBrush(Color.FromArgb(215, 20, 20, 20)))
+            using (Brush fore = new SolidBrush(Color.White))
+            using (Font font = new Font("Segoe UI", 14, FontStyle.Bold))
+            {
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAlias;
+                g.FillRectangle(back, 0, 0, w, h);
+                StringFormat sf = new StringFormat();
+                sf.Alignment = StringAlignment.Center; sf.LineAlignment = StringAlignment.Center;
+                g.DrawString(text, font, fore, new RectangleF(0, 0, w, h), sf);
+            }
+            if (banner == null)
+            {
+                banner = new CornerForm();
+                banner.Bounds = new Rectangle(r.Left + (r.Width - w) / 2, r.Top + 20, w, h);
+                banner.Show();
+            }
+            banner.SetBitmap(b, r.Left + (r.Width - w) / 2, r.Top + 20);
+            b.Dispose();
+        }
+
+        static void CloseBanner()
+        {
+            if (banner != null) { banner.Close(); banner.Dispose(); banner = null; }
         }
 
         static bool IsPaused(string file)
@@ -415,6 +569,7 @@ namespace CornerLock
             {
                 Rectangle r = sc.Bounds;
                 int box = Math.Max(48, (int)Math.Round(r.Height * 0.07));    // about 75 px on a 1080p screen
+                if (DateTime.UtcNow < boostUntil) box *= 2;
                 int m = Math.Max(6, box / 6);
                 // Clockwise from top-left, so with 2 images each pair sits on a diagonal.
                 for (int k = 0; k < 4; k++)
@@ -455,10 +610,18 @@ namespace CornerLock
 # ---------------------------------------------------------------- button window
 function Save-Images($images) {
     New-Item -ItemType Directory -Force -Path $AppDir | Out-Null
-    Get-SavedImages | ForEach-Object { Remove-Item -LiteralPath $_ -Force }
-    for ($i = 0; $i -lt $images.Count; $i++) {
-        [IO.File]::WriteAllBytes((Join-Path $AppDir ('image{0}.dat' -f ($i + 1))), $images[$i])
+    # Slots are overwritten, never deleted: the folder is protected against deletion while "always on" runs.
+    for ($i = 0; $i -lt $MaxImages; $i++) {
+        $f = Join-Path $AppDir ('image{0}.dat' -f ($i + 1))
+        if ($i -lt $images.Count) { [IO.File]::WriteAllBytes($f, $images[$i]) }
+        elseif (Test-Path -LiteralPath $f) { [IO.File]::WriteAllBytes($f, [byte[]]@()) }
     }
+}
+
+# Deny deleting the state folder and everything in it (for this user). Undo: icacls "<folder>" /remove:d "<user>"
+function Protect-AppDir {
+    $who = [Security.Principal.WindowsIdentity]::GetCurrent().Name
+    & icacls.exe $AppDir /deny "${who}:(OI)(CI)(DE,DC)" | Out-Null
 }
 
 function Write-Launcher {
@@ -645,6 +808,7 @@ if (-not $always) {
             return
         }
         Register-Relaunch $true
+        Protect-AppDir
         Start-Overlay
         $form.Close()
     })

@@ -99,3 +99,40 @@ jobs:
           [datetime]::UtcNow.AddMinutes(-5).ToString('o') | Set-Content $f
           if ($isPaused.Invoke($null, @($f))) { throw 'Past time must mean not paused' }
           'OK'
+      - name: Folder protection and restore
+        shell: powershell
+        run: |
+          $src = Get-Content windows/CornerLock.ps1 -Raw
+          $m = [regex]::Match($src, "(?s)-TypeDefinition @'\r?\n(.*?)\r?\n'@")
+          Add-Type -ReferencedAssemblies System.Windows.Forms, System.Drawing -TypeDefinition $m.Groups[1].Value
+          $flags = [Reflection.BindingFlags]'NonPublic, Static'
+          $t = [CornerLock.Overlay]
+          $dir = [string](Join-Path $env:TEMP 'clguard')
+          Remove-Item $dir -Recurse -Force -ErrorAction SilentlyContinue
+          New-Item -ItemType Directory $dir | Out-Null
+          'a' | Set-Content "$dir\always.txt"; 'b' | Set-Content "$dir\lastunlock.txt"; 'p' | Set-Content "$dir\pause.txt"
+          $t.GetField('imageDir', $flags).SetValue($null, $dir)
+
+          # 1. snapshot, delete, restore
+          $t.GetMethod('SnapshotFiles', $flags).Invoke($null, @())
+          Remove-Item "$dir\always.txt", "$dir\pause.txt"
+          $restored = $t.GetMethod('RestoreFiles', $flags).Invoke($null, @())
+          if (-not $restored) { throw 'Nothing restored' }
+          if (-not (Test-Path "$dir\always.txt")) { throw 'always.txt not restored' }
+          if (Test-Path "$dir\pause.txt") { throw 'pause.txt must not be restored' }
+          'restore OK'
+
+          # 2. the delete protection blocks deleting, allows overwriting
+          $t.GetMethod('Protect', $flags).Invoke($null, @())
+          $deleted = $true
+          try { Remove-Item "$dir\always.txt" -Force -ErrorAction Stop } catch { $deleted = $false }
+          if ($deleted) { throw 'Delete was not blocked' }
+          'new' | Set-Content "$dir\lastunlock.txt"   # overwrite must still work
+          $deleted = $true
+          try { Remove-Item $dir -Recurse -Force -ErrorAction Stop } catch { $deleted = $false }
+          if ($deleted -and (Test-Path $dir)) { Write-Host 'warning: folder removal only partly blocked' }
+          if (-not (Test-Path "$dir\always.txt")) { throw 'Protected file is gone' }
+          'protection OK'
+          & icacls.exe $dir /remove:d ([Security.Principal.WindowsIdentity]::GetCurrent().Name) | Out-Null
+          Remove-Item $dir -Recurse -Force
+          'OK'
