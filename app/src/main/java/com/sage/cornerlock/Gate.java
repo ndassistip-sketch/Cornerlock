@@ -1,5 +1,6 @@
 package com.sage.cornerlock;
 
+import android.app.KeyguardManager;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
@@ -60,19 +61,25 @@ final class Gate {
         prefs(c).edit().putLong(K_LAST, System.currentTimeMillis()).apply();
     }
 
-    /** Call when the screen turns off, and every minute while it is on. */
-    static void markActive(Context c) {
+    /** The screen is on and the phone is unlocked: someone is really using it. A screen that only lit up for a
+     *  notification or a touch, and was never unlocked, does not count. */
+    static boolean inUse(Context c) {
         PowerManager pm = (PowerManager) c.getSystemService(Context.POWER_SERVICE);
-        if (pm != null && pm.isInteractive()) touch(c);
+        KeyguardManager km = (KeyguardManager) c.getSystemService(Context.KEYGUARD_SERVICE);
+        return pm != null && pm.isInteractive() && km != null && !km.isKeyguardLocked();
     }
 
-    /** Call on unlock and when the service starts: begins the gate if the phone sat unused for 8 hours or more. */
+    /** Call every minute: while the phone is unlocked and in use, the 8 hours start over. */
+    static void markActive(Context c) {
+        if (inUse(c)) touch(c);
+    }
+
+    /** Call on unlock and when the service starts: begins the gate if the phone went 8 hours or more without being unlocked. */
     static void checkAfterUnlock(Context c) {
-        if (!Lock.alwaysOn(c)) { touch(c); return; }
+        if (!Lock.alwaysOn(c)) { markActive(c); return; }
         long last = prefs(c).getLong(K_LAST, 0);
         long now = System.currentTimeMillis();
-        PowerManager pm = (PowerManager) c.getSystemService(Context.POWER_SERVICE);
-        boolean on = pm != null && pm.isInteractive();
+        boolean on = inUse(c);
         if (last > 0 && on && now - last >= IDLE_MS && !active(c)) {
             prefs(c).edit().putLong(K_START, now).apply();
             show(c);

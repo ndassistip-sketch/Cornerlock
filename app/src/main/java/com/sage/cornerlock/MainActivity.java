@@ -256,7 +256,7 @@ public class MainActivity extends Activity {
         String usedAgo = idle < 0 ? "not recorded yet" : (idle / 60) + "h " + (idle % 60) + "m ago";
         gateInfo.setText((Gate.active(this)
                 ? "Morning gate is on."
-                : gateOn ? "Morning gate ready: after 8 hours unused, the first unlock starts 10 minutes of prayer."
+                : gateOn ? "Morning gate ready: after 8 hours unused, the first unlock starts 10 minutes of prayer (a lit screen alone does not count)."
                          : "Morning gate: starts after 8 hours unused. For other apps to be pushed back, turn on \"Corner Lock morning gate\" in Accessibility.")
                 + "\nLast use recorded: " + usedAgo + ".");
         for (int i = 0; i < sizeBtns.length; i++) {

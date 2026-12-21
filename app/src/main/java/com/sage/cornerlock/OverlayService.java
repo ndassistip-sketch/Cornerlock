@@ -36,12 +36,11 @@ public class OverlayService extends Service {
     private final List<View> views = new ArrayList<>();
     private WindowManager wm;
 
-    // Screen events feed the morning gate: leaving the phone idle for 8 hours, then unlocking it, starts the gate.
+    // The morning gate: unlocking the phone after 8 hours or more without an unlock starts it. A lit screen alone doesn't count.
     private final BroadcastReceiver screenReceiver = new BroadcastReceiver() {
         @Override public void onReceive(Context context, Intent intent) {
             String a = intent.getAction();
-            if (Intent.ACTION_SCREEN_OFF.equals(a)) Gate.touch(context);
-            else if (Intent.ACTION_USER_PRESENT.equals(a)) Gate.checkAfterUnlock(context);
+            if (Intent.ACTION_USER_PRESENT.equals(a)) Gate.checkAfterUnlock(context);
         }
     };
 
@@ -75,7 +74,6 @@ public class OverlayService extends Service {
         NotificationChannel ch = new NotificationChannel(CHANNEL, "Corner Lock", NotificationManager.IMPORTANCE_LOW);
         getSystemService(NotificationManager.class).createNotificationChannel(ch);
         IntentFilter f = new IntentFilter();
-        f.addAction(Intent.ACTION_SCREEN_OFF);
         f.addAction(Intent.ACTION_USER_PRESENT);
         registerReceiver(screenReceiver, f);
     }
