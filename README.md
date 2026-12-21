@@ -22,14 +22,11 @@ The code is the first 4 bytes of SHA-256 of `menologio-cornerlock-8f3a1c|YYYY-MM
 The secret is in the page's source, so this is a speed bump for your own conscience, not security.
 The reading is checked only by time spent on the Letture tab and your own confirmation. The Menologio page calendar is the Julian one.
 
-Always on has no exit inside the apps. To remove it: Android: uninstall the app.
+Always on has no exit inside the apps.
 
-**Windows, anti-removal:** the folder `%LOCALAPPDATA%\CornerLock` is protected against deletion (Explorer says access denied).
-If the folder, a file in it or the "CornerLock" scheduled task is removed anyway, the running overlay puts it back within seconds,
-shows a banner and makes the corners twice as big for 10 minutes.
-Windows can't pause a deletion, so this is the closest to a timer.
-To really remove it: end the `powershell.exe` overlay process in Task Manager, delete the task, run
-`icacls "%LOCALAPPDATA%\CornerLock" /remove:d %USERNAME%`, and delete the folder, all before the next minute's relaunch brings the overlay back.
+**Windows:** the state folder and the scheduled task are hidden and protected against deletion. If something is removed anyway,
+the running overlay puts it back within seconds, shows a banner and makes the corners twice as big for 10 minutes.
+
 
 ---
 

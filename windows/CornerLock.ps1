@@ -336,6 +336,7 @@ namespace CornerLock
         static void Protect()
         {
             int code;
+            RunTool("attrib.exe", "+h +s \"" + imageDir + "\"", out code);
             RunTool("icacls.exe", "\"" + imageDir + "\" /deny \"" + Environment.UserDomainName + "\\" + Environment.UserName +
                     ":(OI)(CI)(DE,DC)\"", out code);
         }
@@ -618,10 +619,16 @@ function Save-Images($images) {
     }
 }
 
-# Deny deleting the state folder and everything in it (for this user). Undo: icacls "<folder>" /remove:d "<user>"
+# Deny deleting the state folder and everything in it (for this user), and hide the folder and the task.
 function Protect-AppDir {
     $who = [Security.Principal.WindowsIdentity]::GetCurrent().Name
     & icacls.exe $AppDir /deny "${who}:(OI)(CI)(DE,DC)" | Out-Null
+    & attrib.exe +h +s $AppDir | Out-Null
+    try {
+        $t = Get-ScheduledTask -TaskName $TaskName -ErrorAction Stop
+        $t.Settings.Hidden = $true
+        Set-ScheduledTask -InputObject $t -ErrorAction Stop | Out-Null
+    } catch { }
 }
 
 function Write-Launcher {
@@ -668,7 +675,12 @@ if (-not $always -and $until -ne $null -and $until -gt [datetime]::UtcNow) {
         "Corner Lock is on.`n`n$(Format-Left $until) left.", 'Corner Lock') | Out-Null
     exit
 }
-if ($always -and (Test-Path $Vbs)) { Start-Overlay }
+if ($always -and (Test-Path $Vbs)) {
+    # Opening the app again refreshes the installed copy and re-applies protection and hiding (takes full effect after a restart).
+    try { if ($PSCommandPath -ne $Script) { Copy-Item -LiteralPath $PSCommandPath -Destination $Script -Force } } catch { }
+    Protect-AppDir
+    Start-Overlay
+}
 
 $here = Split-Path -Parent $PSCommandPath
 $script:chosen = New-Object 'System.Collections.Generic.List[byte[]]'
