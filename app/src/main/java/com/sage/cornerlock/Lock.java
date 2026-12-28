@@ -9,13 +9,11 @@ import android.graphics.drawable.Drawable;
 
 import java.io.File;
 import java.io.IOException;
-import java.time.LocalDate;
 
-/** Stores the lock state (24-hour lock or always on), the daily pause, the chosen size and images. */
+/** Stores the lock state (24-hour lock or always on), the chosen size and images. */
 final class Lock {
     static final long DURATION_MS = 24L * 60 * 60 * 1000;
     static final int MAX_IMAGES = 4;
-    static final long PAUSE_MS = 10L * 60 * 1000;
     static final String MENOLOGIO_URL = "https://claude.ai/artifact/DirxjtWFD137rJtQLVvUcS";
 
     /** Built-in icons, one per corner, clockwise from top-left. */
@@ -32,8 +30,6 @@ final class Lock {
     private static final String KEY_SIZE = "size";
     private static final String KEY_COUNT = "count";
     private static final String KEY_ALWAYS = "always";
-    private static final String KEY_PAUSE_UNTIL = "pause_until";
-    private static final String KEY_LAST_UNLOCK = "last_unlock";
 
     private Lock() {}
 
@@ -59,15 +55,6 @@ final class Lock {
         return alwaysOn(c) || timedLock(c);
     }
 
-    static long pauseUntil(Context c) {
-        return prefs(c).getLong(KEY_PAUSE_UNTIL, 0);
-    }
-
-    /** The daily 10-minute break is running right now. */
-    static boolean paused(Context c) {
-        return pauseUntil(c) > System.currentTimeMillis();
-    }
-
     static void start(Context c) {
         prefs(c).edit().putLong(KEY_UNTIL, System.currentTimeMillis() + DURATION_MS).commit();
     }
@@ -78,28 +65,6 @@ final class Lock {
 
     static void clear(Context c) {
         prefs(c).edit().remove(KEY_UNTIL).commit();
-    }
-
-    static String today() {
-        return LocalDate.now().toString();   // yyyy-MM-dd in the phone's own time zone
-    }
-
-    static boolean unlockUsedToday(Context c) {
-        return today().equals(prefs(c).getString(KEY_LAST_UNLOCK, ""));
-    }
-
-    enum Unlock { OK, WRONG_CODE, ALREADY_USED, NOT_ALWAYS_ON }
-
-    /** One 10-minute break per calendar day, and only with the code the Menologio gives after the readings. */
-    static Unlock unlock(Context c, String typed) {
-        if (!alwaysOn(c)) return Unlock.NOT_ALWAYS_ON;
-        if (unlockUsedToday(c)) return Unlock.ALREADY_USED;
-        if (!UnlockCode.matches(typed, today())) return Unlock.WRONG_CODE;
-        prefs(c).edit()
-                .putLong(KEY_PAUSE_UNTIL, System.currentTimeMillis() + PAUSE_MS)
-                .putString(KEY_LAST_UNLOCK, today())
-                .commit();
-        return Unlock.OK;
     }
 
     static int sizeIndex(Context c) {

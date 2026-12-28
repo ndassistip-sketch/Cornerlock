@@ -13,23 +13,6 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - name: Unlock codes match the Menologio page
-        run: |
-          mkdir -p /tmp/uc && cat > /tmp/uc/Check.java <<'JAVA'
-          package com.sage.cornerlock;
-          public class Check {
-              public static void main(String[] a) {
-                  String[][] want = {{"2026-12-21","198847"},{"2026-12-22","748259"},{"2027-01-01","893086"},{"2026-02-28","190862"},{"2030-07-04","367117"}};
-                  for (String[] w : want) {
-                      String got = UnlockCode.forDate(w[0]);
-                      System.out.println(w[0] + " -> " + got);
-                      if (!got.equals(w[1])) throw new RuntimeException("Wrong code for " + w[0]);
-                  }
-              }
-          }
-          JAVA
-          javac -d /tmp/uc/out app/src/main/java/com/sage/cornerlock/UnlockCode.java /tmp/uc/Check.java
-          java -cp /tmp/uc/out com.sage.cornerlock.Check
       - name: Build
         run: |
           chmod +x gradlew
@@ -66,38 +49,22 @@ jobs:
             if ($a.Frames.Count -ne 1) { throw "Could not load $($f.Name)" }
           }
           'OK'
-      - name: Script syntax, unlock codes and pause file
+      - name: Script syntax and readings
         shell: powershell
         run: |
           $path = (Resolve-Path windows/CornerLock.ps1).Path
           $errs = $null; $tokens = $null
           [System.Management.Automation.Language.Parser]::ParseFile($path, [ref]$tokens, [ref]$errs) | Out-Null
           if ($errs.Count -gt 0) { $errs | ForEach-Object { $_.ToString() }; throw 'PowerShell syntax errors' }
-
-          $src = Get-Content $path -Raw
-          $secret = [regex]::Match($src, '(?m)^\$UnlockSecret = .*$').Value
-          $fn = [regex]::Match($src, '(?s)function Get-UnlockCode.*?\r?\n}\r?\n').Value
-          if (-not $secret -or -not $fn) { throw 'Get-UnlockCode not found' }
-          Invoke-Expression $secret
-          Invoke-Expression $fn
-          $want = @{ '2026-12-21'='198847'; '2026-12-22'='748259'; '2027-01-01'='893086'; '2026-02-28'='190862'; '2030-07-04'='367117' }
-          foreach ($d in $want.Keys) {
-            $got = Get-UnlockCode $d
-            "$d -> $got"
-            if ($got -ne $want[$d]) { throw "Wrong code for $d (want $($want[$d]))" }
+          # readings.json: today's Apostolo and Vangelo can be read the way the gate reads them
+          $j = Get-Content windows/readings.json -Raw -Encoding UTF8 | ConvertFrom-Json
+          $day = $j.d.PSObject.Properties['2026-12-28']
+          if ($day -eq $null) { throw 'No readings for 2026-12-28' }
+          foreach ($e in $day.Value) {
+            $pe = $j.p.PSObject.Properties[[string]$e[1]].Value
+            "$($e[0]): $($pe.ref) ($($pe.text.Length) chars)"
+            if ($pe.text.Length -lt 100) { throw 'Reading text too short' }
           }
-
-          $m = [regex]::Match($src, "(?s)-TypeDefinition @'\r?\n(.*?)\r?\n'@")
-          Add-Type -ReferencedAssemblies System.Windows.Forms, System.Drawing -TypeDefinition $m.Groups[1].Value
-          $flags = [Reflection.BindingFlags]'NonPublic, Static'
-          $isPaused = [CornerLock.Overlay].GetMethod('IsPaused', $flags)
-          $f = [string](Join-Path $env:TEMP 'pause.txt')
-          Remove-Item $f -ErrorAction SilentlyContinue
-          if ($isPaused.Invoke($null, @($f))) { throw 'No file must mean not paused' }
-          [datetime]::UtcNow.AddMinutes(5).ToString('o') | Set-Content $f
-          if (-not $isPaused.Invoke($null, @($f))) { throw 'Future time must mean paused' }
-          [datetime]::UtcNow.AddMinutes(-5).ToString('o') | Set-Content $f
-          if ($isPaused.Invoke($null, @($f))) { throw 'Past time must mean not paused' }
           'OK'
       - name: Folder protection and restore
         shell: powershell
@@ -110,16 +77,16 @@ jobs:
           $dir = [string](Join-Path $env:TEMP 'clguard')
           Remove-Item $dir -Recurse -Force -ErrorAction SilentlyContinue
           New-Item -ItemType Directory $dir | Out-Null
-          'a' | Set-Content "$dir\always.txt"; 'b' | Set-Content "$dir\lastunlock.txt"; 'p' | Set-Content "$dir\pause.txt"
+          'a' | Set-Content "$dir\always.txt"; 'b' | Set-Content "$dir\active.txt"
           $t.GetField('imageDir', $flags).SetValue($null, $dir)
 
           # 1. snapshot, delete, restore
           $t.GetMethod('SnapshotFiles', $flags).Invoke($null, @())
-          Remove-Item "$dir\always.txt", "$dir\pause.txt"
+          Remove-Item "$dir\always.txt", "$dir\active.txt"
           $restored = $t.GetMethod('RestoreFiles', $flags).Invoke($null, @())
           if (-not $restored) { throw 'Nothing restored' }
           if (-not (Test-Path "$dir\always.txt")) { throw 'always.txt not restored' }
-          if (Test-Path "$dir\pause.txt") { throw 'pause.txt must not be restored' }
+          if (-not (Test-Path "$dir\active.txt")) { throw 'active.txt not restored' }
           'restore OK'
 
           # 2. the delete protection blocks deleting, allows overwriting
@@ -127,7 +94,7 @@ jobs:
           $deleted = $true
           try { Remove-Item "$dir\always.txt" -Force -ErrorAction Stop } catch { $deleted = $false }
           if ($deleted) { throw 'Delete was not blocked' }
-          'new' | Set-Content "$dir\lastunlock.txt"   # overwrite must still work
+          'new' | Set-Content "$dir\active.txt"   # overwrite must still work
           $deleted = $true
           try { Remove-Item $dir -Recurse -Force -ErrorAction Stop } catch { $deleted = $false }
           if ($deleted -and (Test-Path $dir)) { Write-Host 'warning: folder removal only partly blocked' }

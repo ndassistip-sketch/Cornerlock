@@ -6,6 +6,12 @@ import android.content.Intent;
 import android.graphics.Color;
 import android.net.Uri;
 import android.os.Bundle;
+import org.json.JSONArray;
+import org.json.JSONObject;
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.time.LocalDate;
 import android.os.Handler;
 import android.os.Looper;
 import android.view.Gravity;
@@ -17,7 +23,7 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
-/** Full-screen morning gate: ten minutes, then it lets go by itself. */
+/** Full-screen morning gate: five minutes with the Padre nostro and the day's readings, then it lets go by itself. */
 public class GateActivity extends Activity {
     private static final String PRAYER =
             "Padre nostro che sei nei cieli, sia santificato il tuo nome, venga il tuo regno, "
@@ -54,10 +60,11 @@ public class GateActivity extends Activity {
         TextView title = text("Prima di tutto la preghiera", 26, true);
         root.addView(title);
 
-        countdown = text("10:00", 48, true);
+        countdown = text("5:00", 48, true);
         root.addView(countdown);
 
-        TextView prayer = text(PRAYER, 18, false);
+        TextView prayer = text(PRAYER + todaysReadings(), 18, false);
+        prayer.setGravity(Gravity.START);
         ScrollView sv = new ScrollView(this);
         sv.addView(prayer);
         root.addView(sv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
@@ -75,6 +82,29 @@ public class GateActivity extends Activity {
         setContentView(root);
         hideBars();
         if (Gate.takeAutoOpen(this)) openMenologio();   // once per gate; Chrome is allowed during the gate
+    }
+
+    /** Apostolo and Vangelo of today (Julian calendar, as in the Menologio), from the bundled readings.json. */
+    private String todaysReadings() {
+        try (InputStream in = getAssets().open("readings.json")) {
+            ByteArrayOutputStream buf = new ByteArrayOutputStream();
+            byte[] chunk = new byte[16384];
+            int n;
+            while ((n = in.read(chunk)) > 0) buf.write(chunk, 0, n);
+            JSONObject root = new JSONObject(new String(buf.toByteArray(), StandardCharsets.UTF_8));
+            JSONArray day = root.getJSONObject("d").optJSONArray(LocalDate.now().toString());
+            if (day == null) return "";
+            StringBuilder sb = new StringBuilder();
+            for (int i = 0; i < day.length(); i++) {
+                JSONArray e = day.getJSONArray(i);
+                JSONObject p = root.getJSONObject("p").getJSONObject(e.getString(1));
+                sb.append("\n\n").append(e.getString(0).toUpperCase()).append("  ").append(p.getString("ref"))
+                  .append("\n").append(p.getString("text"));
+            }
+            return sb.toString();
+        } catch (Exception e) {
+            return "";
+        }
     }
 
     private TextView text(String s, int sp, boolean bold) {

@@ -47,9 +47,6 @@ public class MainActivity extends Activity {
     private Button lockBtn;
     private Button alwaysBtn;
     private LinearLayout unlockBox;
-    private TextView unlockInfo;
-    private EditText codeInput;
-    private Button unlockBtn;
     private TextView gateInfo;
     private Button gateBtn;
     private Button gateTestBtn;
@@ -83,7 +80,7 @@ public class MainActivity extends Activity {
 
         TextView sub = new TextView(this);
         sub.setText("Puts your images in the four corners of the screen: for 24 hours, or always on "
-                + "with one 10-minute break a day after the readings.\n"
+                + "with no break.\n"
                 + "Pick 1 image for all corners, or up to 4 (one per corner). Animated GIFs move.\n"
                 + "The preview is the real size.");
         sub.setGravity(Gravity.CENTER);
@@ -128,20 +125,17 @@ public class MainActivity extends Activity {
         root.addView(lockBtn, wide2);
 
         alwaysBtn = new Button(this);
-        alwaysBtn.setText("Always on (10-minute break a day)");
+        alwaysBtn.setText("Always on (no break)");
         alwaysBtn.setOnClickListener(v -> onAlwaysPressed());
         LinearLayout.LayoutParams wide3 = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         wide3.topMargin = Math.round(8 * d);
         root.addView(alwaysBtn, wide3);
 
-        // Shown only while "always on" is set: how to get the daily break.
+        // Shown only while "always on" is set: the morning gate.
         unlockBox = new LinearLayout(this);
         unlockBox.setOrientation(LinearLayout.VERTICAL);
         unlockBox.setPadding(0, Math.round(24 * d), 0, 0);
-        unlockInfo = new TextView(this);
-        unlockInfo.setGravity(Gravity.CENTER);
-        unlockBox.addView(unlockInfo);
         gateInfo = new TextView(this);
         gateInfo.setGravity(Gravity.CENTER);
         gateInfo.setPadding(0, Math.round(8 * d), 0, 0);
@@ -151,28 +145,14 @@ public class MainActivity extends Activity {
         gateBtn.setOnClickListener(v -> startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
         unlockBox.addView(gateBtn);
         gateTestBtn = new Button(this);
-        gateTestBtn.setText("Start the morning gate now (test, 10 minutes)");
+        gateTestBtn.setText("Start the morning gate now (test, 5 minutes)");
         gateTestBtn.setOnClickListener(v -> new AlertDialog.Builder(this)
                 .setTitle("Start the gate now?")
-                .setMessage("It lasts 10 minutes and can't be closed before. Only WhatsApp, Chrome and calls stay usable.")
+                .setMessage("It lasts 5 minutes and can't be closed before. Only WhatsApp, Chrome and calls stay usable.")
                 .setNegativeButton("Cancel", null)
                 .setPositiveButton("Start", (dlg, which) -> Gate.startNow(this))
                 .show());
         unlockBox.addView(gateTestBtn);
-        Button menologioBtn = new Button(this);
-        menologioBtn.setText("Open the Menologio (readings)");
-        menologioBtn.setOnClickListener(v -> openMenologio());
-        unlockBox.addView(menologioBtn);
-        codeInput = new EditText(this);
-        codeInput.setHint("6-digit code from the Menologio");
-        codeInput.setInputType(InputType.TYPE_CLASS_NUMBER);
-        codeInput.setFilters(new InputFilter[]{new InputFilter.LengthFilter(6)});
-        codeInput.setGravity(Gravity.CENTER);
-        unlockBox.addView(codeInput);
-        unlockBtn = new Button(this);
-        unlockBtn.setText("Break for 10 minutes");
-        unlockBtn.setOnClickListener(v -> onUnlockPressed(codeInput.getText().toString()));
-        unlockBox.addView(unlockBtn);
         root.addView(unlockBox, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
@@ -191,25 +171,6 @@ public class MainActivity extends Activity {
                 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 0);
         }
-        handleIntent(getIntent());
-    }
-
-    @Override protected void onNewIntent(Intent intent) {
-        super.onNewIntent(intent);
-        setIntent(intent);
-        handleIntent(intent);
-    }
-
-    /** cornerlock://unlock?code=123456, opened from the Menologio page. */
-    private void handleIntent(Intent intent) {
-        Uri u = intent == null ? null : intent.getData();
-        if (u == null || !"cornerlock".equals(u.getScheme())) return;
-        intent.setData(null);   // handle it once
-        String code = u.getQueryParameter("code");
-        if (code != null) {
-            codeInput.setText(code);
-            onUnlockPressed(code);
-        }
     }
 
     @Override protected void onResume() {
@@ -226,14 +187,13 @@ public class MainActivity extends Activity {
         handler.removeCallbacks(refresher);
     }
 
-    /** Choices (images, size, locking) are open when nothing is enforced, or during the daily break. */
+    /** Choices (images, size, locking) are open only when nothing is enforced. */
     private boolean editable() {
-        return !Lock.enforced(this) || Lock.paused(this);
+        return !Lock.enforced(this);
     }
 
     private void refresh() {
         boolean always = Lock.alwaysOn(this);
-        boolean paused = Lock.paused(this);
         boolean editable = editable();
         int sel = Lock.sizeIndex(this);
         int n = Lock.imageCount(this);
@@ -256,7 +216,7 @@ public class MainActivity extends Activity {
         String usedAgo = idle < 0 ? "not recorded yet" : (idle / 60) + "h " + (idle % 60) + "m ago";
         gateInfo.setText((Gate.active(this)
                 ? "Morning gate is on."
-                : gateOn ? "Morning gate ready: after 8 hours unused, the first unlock starts 10 minutes of prayer (a lit screen alone does not count)."
+                : gateOn ? "Morning gate ready: after 8 hours unused, the first unlock starts 5 minutes of prayer and the day's readings (a lit screen alone does not count)."
                          : "Morning gate: starts after 8 hours unused. For other apps to be pushed back, turn on \"Corner Lock morning gate\" in Accessibility.")
                 + "\nLast use recorded: " + usedAgo + ".");
         for (int i = 0; i < sizeBtns.length; i++) {
@@ -265,20 +225,7 @@ public class MainActivity extends Activity {
         }
 
         if (always) {
-            boolean used = Lock.unlockUsedToday(this);
-            codeInput.setEnabled(!paused && !used);
-            unlockBtn.setEnabled(!paused && !used);
-            if (paused) {
-                long left = Lock.pauseUntil(this) - System.currentTimeMillis();
-                status.setText("Break: the corners are back in " + Lock.remainingText(left) + ".");
-                unlockInfo.setText("You can change images and size during the break.");
-            } else if (used) {
-                status.setText("Always on.");
-                unlockInfo.setText("Today's break is used. The next one opens tomorrow.");
-            } else {
-                status.setText("Always on.");
-                unlockInfo.setText("Read today's readings in the Menologio. It then shows a code for a 10-minute break.");
-            }
+            status.setText("Always on. No way out inside the app.");
         } else if (Lock.timedLock(this)) {
             long left = Lock.until(this) - System.currentTimeMillis();
             status.setText("Locked. " + Lock.remainingText(left) + " left.");
@@ -406,8 +353,8 @@ public class MainActivity extends Activity {
         }
         new AlertDialog.Builder(this)
                 .setTitle("Always on?")
-                .setMessage("The images stay in your screen corners all the time. The only break is 10 minutes "
-                        + "once a day, and only with the code the Menologio shows after the day's readings.\n\n"
+                .setMessage("The images stay in your screen corners all the time, with no break. "
+                        + "Choose the images and size first: they can't be changed afterwards.\n\n"
                         + "The app has no off switch. Only uninstalling it removes this.")
                 .setNegativeButton("Cancel", null)
                 .setPositiveButton("Always on", (dlg, which) -> {
@@ -416,26 +363,6 @@ public class MainActivity extends Activity {
                     refresh();
                 })
                 .show();
-    }
-
-    private void onUnlockPressed(String code) {
-        Lock.Unlock r = Lock.unlock(this, code);
-        switch (r) {
-            case OK:
-                Lock.startService(this);   // the service takes the corners off for 10 minutes
-                codeInput.setText("");
-                Toast.makeText(this, "Break started: 10 minutes.", Toast.LENGTH_LONG).show();
-                break;
-            case WRONG_CODE:
-                Toast.makeText(this, "That code is not right for today.", Toast.LENGTH_LONG).show();
-                break;
-            case ALREADY_USED:
-                Toast.makeText(this, "Today's break is already used.", Toast.LENGTH_LONG).show();
-                break;
-            default:
-                break;
-        }
-        refresh();
     }
 
     private void openMenologio() {

@@ -7,26 +7,21 @@ The default is four round icons, one per corner (clockwise from top-left): the H
 1 image goes in every corner, 2 sit on opposite diagonals, 4 get one corner each (clockwise from top-left).
 Animated images move: GIF works on both phone and PC, animated WebP on the phone only.
 
-## Always on, with a daily break (linked to the Menologio)
+## Always on and the morning gate
 
-Instead of "Lock for 24 hours" you can press **Always on**. The corners then stay for good, also after a restart.
-The only way to turn them off is a **10-minute break, once per calendar day**, and only after the day's readings:
+**Always on** keeps the corners for good, also after a restart. There is no break and no off switch in the apps,
+and the images and size can't be changed afterwards, so choose them before turning it on.
 
-1. Open the Menologio (button in the app), go to **Letture** and read. After about 2 minutes the button "Ho letto le letture di oggi" turns on.
-2. Press it: the page shows a 6-digit code (valid for that day only) and also ticks "Letture" in your Regola.
-3. Type the code in Corner Lock (on Android you can also tap the link under the code) and press "Break for 10 minutes".
-4. The corners disappear for 10 minutes, then come back by themselves. Images and size can be changed only during the break.
-   The next break opens at midnight (local time).
+**Morning gate (PC and phone):** after 8 hours or more without using the device, the first use starts 5 minutes of full-screen prayer:
+the Padre nostro and today's Apostolo and Vangelo (Julian calendar, as in the Menologio), and the Menologio opens by itself.
+It can't be closed before the time is up. Only WhatsApp and the Menologio (and, on the phone, calls and the keyboard) stay usable.
 
-The code is the first 4 bytes of SHA-256 of `menologio-cornerlock-8f3a1c|YYYY-MM-DD`, modulo 1,000,000 (the same on the page, on Android and on Windows).
-The secret is in the page's source, so this is a speed bump for your own conscience, not security.
-The reading is checked only by time spent on the Letture tab and your own confirmation. The Menologio page calendar is the Julian one.
+- **Phone:** only an unlock counts as use (a lit screen does not). It needs the "Corner Lock morning gate" Accessibility permission so other apps are pushed back. The main screen has a test button.
+- **PC:** the first keyboard or mouse input after 8 hours starts it. The gate window can be minimized, but while it is minimized any window that isn't WhatsApp or the Menologio is minimized again.
+- Android: uninstall the app to remove always on.
+- **Windows:** the state folder and the scheduled tasks are hidden and protected against deletion. If something is removed anyway, the running overlay puts it back within seconds, shows a banner and makes the corners twice as big for 10 minutes.
 
-Always on has no exit inside the apps.
-
-**Windows:** the state folder and the scheduled task are hidden and protected against deletion. If something is removed anyway,
-the running overlay puts it back within seconds, shows a banner and makes the corners twice as big for 10 minutes.
-
+The readings come from `readings.json` (generated from the Menologio's calendar, until the end of 2029).
 
 ---
 

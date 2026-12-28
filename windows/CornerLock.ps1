@@ -1,8 +1,8 @@
 # Corner Lock for Windows
 # Double-click CornerLock.bat to open. Pick 1 to 4 images (animated GIFs move), then either
 #   - "Lock for 24 hours", or
-#   - "Always on": the corners stay, apart from one 10-minute break a day that needs the code
-#     the Menologio shows after the day's readings.
+#   - "Always on": the corners stay, with no break. After 8 hours unused, the first input starts
+#     5 minutes of prayer and the day's readings.
 # The images sit in the four corners of every screen, click-through,
 # and are relaunched every minute (also after a restart).
 
@@ -11,23 +11,18 @@ param([switch]$Overlay, [switch]$Gate)
 $AppDir   = Join-Path $env:LOCALAPPDATA 'CornerLock'
 $LockFile = Join-Path $AppDir 'until.txt'
 $AlwaysFile = Join-Path $AppDir 'always.txt'
-$PauseFile  = Join-Path $AppDir 'pause.txt'
-$LastFile   = Join-Path $AppDir 'lastunlock.txt'
 $Script   = Join-Path $AppDir 'CornerLock.ps1'
 $Vbs      = Join-Path $AppDir 'run-overlay.vbs'
 $TaskName = 'CornerLock'
 $Hours    = 24
 $MaxImages = 4
-$PauseMinutes = 10
 $GateTask    = 'CornerLockGate'
 $GateVbs     = Join-Path $AppDir 'run-gate.vbs'
 $GateStart   = Join-Path $AppDir 'gate-start.txt'   # UTC time the overlay saw the first input after 8+ hours unused
-$GateMinutes = 10
+$GateMinutes = 5
 # Shown on the gate to be prayed.
 $PadreNostro = 'Padre nostro che sei nei cieli, sia santificato il tuo nome, venga il tuo regno, sia fatta la tua volont' + [char]0xE0 + ' come in cielo cos' + [char]0xEC + ' in terra. Dacci oggi il nostro pane quotidiano e rimetti a noi i nostri debiti come anche noi li rimettiamo ai nostri debitori, e non abbandonarci alla tentazione, ma liberaci dal male. Amen.'
 $MenologioUrl = 'https://claude.ai/artifact/DirxjtWFD137rJtQLVvUcS'
-# Same secret as the Menologio page and the Android app. A speed bump, not security: it sits in the page's source.
-$UnlockSecret = 'menologio-cornerlock-8f3a1c'
 
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
@@ -50,33 +45,6 @@ function Test-Always { return (Test-Path -LiteralPath $AlwaysFile) }
 
 function Get-IsoToday {
     return (Get-Date).ToString('yyyy-MM-dd', [Globalization.CultureInfo]::InvariantCulture)
-}
-
-# The 6-digit code for a day: first 4 bytes of SHA-256("secret|YYYY-MM-DD") as a big-endian number, modulo 1,000,000.
-function Get-UnlockCode([string]$isoDate) {
-    $sha = [Security.Cryptography.SHA256]::Create()
-    $h = $sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($UnlockSecret + '|' + $isoDate))
-    $v = ([uint64]$h[0] -shl 24) -bor ([uint64]$h[1] -shl 16) -bor ([uint64]$h[2] -shl 8) -bor [uint64]$h[3]
-    return ('{0:D6}' -f [int]($v % 1000000))
-}
-
-function Get-PauseUntil {
-    if (-not (Test-Path -LiteralPath $PauseFile)) { return $null }
-    try {
-        $t = (Get-Content -LiteralPath $PauseFile -Raw).Trim()
-        return [datetime]::Parse($t, [Globalization.CultureInfo]::InvariantCulture,
-                                 [Globalization.DateTimeStyles]::RoundtripKind).ToUniversalTime()
-    } catch { return $null }
-}
-
-function Test-Paused {
-    $p = Get-PauseUntil
-    return ($p -ne $null -and $p -gt [datetime]::UtcNow)
-}
-
-function Test-UnlockUsedToday {
-    if (-not (Test-Path -LiteralPath $LastFile)) { return $false }
-    return ((Get-Content -LiteralPath $LastFile -Raw).Trim() -eq (Get-IsoToday))
 }
 
 function Start-Overlay {
@@ -215,8 +183,8 @@ namespace CornerLock
         static List<Anim> sources = new List<Anim>();
         static string layout;
         static long untilTicks;
-        static string imageDir, pauseFile, alwaysFile;
-        static bool always, paused;
+        static string imageDir, alwaysFile;
+        static bool always;
         static string taskName = "CornerLock";
         static string taskXml;
         static DateTime boostUntil = DateTime.MinValue;
@@ -228,18 +196,16 @@ namespace CornerLock
         [StructLayout(LayoutKind.Sequential)] struct LASTINPUTINFO { public uint cbSize; public uint dwTime; }
         [DllImport("user32.dll")] static extern bool GetLastInputInfo(ref LASTINPUTINFO info);
 
-        // imageDir holds image1.dat .. image4.dat. alwaysFile exists while "always on" is set;
-        // pauseFile holds the UTC time the daily break ends. untilUtcTicks only matters for the 24-hour lock.
-        public static void Run(string imageDirPath, long untilUtcTicks, string pauseFilePath, string alwaysFilePath)
+        // imageDir holds image1.dat .. image4.dat. alwaysFile exists while "always on" is set.
+        // untilUtcTicks only matters for the 24-hour lock.
+        public static void Run(string imageDirPath, long untilUtcTicks, string alwaysFilePath)
         {
             SetProcessDPIAware();
             imageDir = imageDirPath;
             untilTicks = untilUtcTicks;
-            pauseFile = pauseFilePath;
             alwaysFile = alwaysFilePath;
             always = !string.IsNullOrEmpty(alwaysFile) && File.Exists(alwaysFile);
             LoadSources();
-            paused = IsPaused(pauseFile);
             if (always)
             {
                 SnapshotFiles();
@@ -247,9 +213,9 @@ namespace CornerLock
                 string xml = RunTool("schtasks.exe", "/Query /TN " + taskName + " /XML", out code);
                 if (code == 0 && !string.IsNullOrEmpty(xml)) taskXml = xml;
             }
-            if (!paused) Build();
+            Build();
 
-            // Housekeeping: end of lock, the daily break, screen changes, stay on top.
+            // Housekeeping: end of lock, screen changes, stay on top.
             Timer t = new Timer();
             t.Interval = 2000;
             t.Tick += delegate
@@ -266,13 +232,9 @@ namespace CornerLock
                 if (always && Guard()) return;
                 if (boostUntil != DateTime.MinValue)
                 {
-                    if (DateTime.UtcNow >= boostUntil) { boostUntil = DateTime.MinValue; CloseBanner(); if (!paused) Build(); return; }
+                    if (DateTime.UtcNow >= boostUntil) { boostUntil = DateTime.MinValue; CloseBanner(); Build(); return; }
                     ShowBanner();
                 }
-                bool nowPaused = IsPaused(pauseFile);
-                if (nowPaused && !paused) { paused = true; Clear(); return; }
-                if (!nowPaused && paused) { paused = false; LoadSources(); if (always) SnapshotFiles(); Build(); return; }
-                if (paused) return;
                 if (Layout() != layout) { Build(); return; }
                 foreach (Corner c in corners)
                     SetWindowPos(c.Form.Handle, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
@@ -312,7 +274,7 @@ namespace CornerLock
             catch { return ""; }
         }
 
-        // Remember every file of the state folder, except the break timer, so it can be put back.
+        // Remember every file of the state folder so it can be put back.
         static void SnapshotFiles()
         {
             try
@@ -320,7 +282,6 @@ namespace CornerLock
                 foreach (string f in Directory.GetFiles(imageDir))
                 {
                     string name = Path.GetFileName(f);
-                    if (name.Equals("pause.txt", StringComparison.OrdinalIgnoreCase)) continue;
                     try { snapshot[name] = File.ReadAllBytes(f); } catch { }
                 }
             }
@@ -380,12 +341,12 @@ namespace CornerLock
                     }
                     catch { }
                 }
-                else if (!tampered) SnapshotFiles();   // keep the copy current (images, last break day)
+                else if (!tampered) SnapshotFiles();   // keep the copy current
             }
             if (!tampered) return false;
             boostUntil = DateTime.UtcNow.AddMinutes(10);
             ShowBanner();
-            if (!paused) Build();
+            Build();
             return true;
         }
 
@@ -458,19 +419,6 @@ namespace CornerLock
                 File.WriteAllText(activeFile, now.ToString("o"));
             }
             catch { }
-        }
-
-        static bool IsPaused(string file)
-        {
-            try
-            {
-                if (string.IsNullOrEmpty(file) || !File.Exists(file)) return false;
-                string text = File.ReadAllText(file).Trim();
-                DateTime until = DateTime.Parse(text, System.Globalization.CultureInfo.InvariantCulture,
-                                                System.Globalization.DateTimeStyles.RoundtripKind).ToUniversalTime();
-                return until > DateTime.UtcNow;
-            }
-            catch { return false; }
         }
 
         static void LoadSources()
@@ -650,7 +598,7 @@ namespace CornerLock
 }
 '@
 
-    [CornerLock.Overlay]::Run($AppDir, $untilTicks, $PauseFile, $AlwaysFile)
+    [CornerLock.Overlay]::Run($AppDir, $untilTicks, $AlwaysFile)
     if (-not (Test-Always)) { Remove-Lock }   # the 24-hour lock ran out (always-on never gets here)
     $mutex.ReleaseMutex()
     exit
@@ -723,7 +671,7 @@ namespace CornerLockGate
     $cx = [int]($screen.Width / 2)
 
     $title = New-Object System.Windows.Forms.Label
-    $title.Text = 'Prima di tutto la preghiera'
+    $title.Text = 'Prima di tutto la preghiera e le letture'
     $title.Font = New-Object System.Drawing.Font('Georgia', 30, [System.Drawing.FontStyle]::Bold)
     $title.TextAlign = 'MiddleCenter'
     $title.SetBounds($cx - 500, 80, 1000, 70)
@@ -735,29 +683,50 @@ namespace CornerLockGate
     $clock.SetBounds($cx - 300, 170, 600, 100)
     $gateForm.Controls.Add($clock)
 
-    $prayer = New-Object System.Windows.Forms.Label
-    $prayer.Text = $PadreNostro
-    $prayer.Font = New-Object System.Drawing.Font('Georgia', 20)
-    $prayer.TextAlign = 'MiddleCenter'
-    $prayer.SetBounds($cx - 450, 300, 900, 220)
+    # The Padre nostro, then Apostolo and Vangelo of today (Julian calendar, as in the Menologio) from readings.json.
+    $readingsText = $PadreNostro
+    try {
+        $rf = Join-Path $AppDir 'readings.json'
+        if (Test-Path -LiteralPath $rf) {
+            $j = Get-Content -LiteralPath $rf -Raw -Encoding UTF8 | ConvertFrom-Json
+            $day = $j.d.PSObject.Properties[(Get-IsoToday)]
+            if ($day -ne $null) {
+                foreach ($e in $day.Value) {
+                    $pe = $j.p.PSObject.Properties[[string]$e[1]].Value
+                    $readingsText += "`r`n`r`n" + ([string]$e[0]).ToUpper() + '  ' + $pe.ref + "`r`n" + $pe.text
+                }
+            }
+        }
+    } catch { }
+    $prayer = New-Object System.Windows.Forms.TextBox
+    $prayer.Multiline = $true
+    $prayer.ReadOnly = $true
+    $prayer.ScrollBars = 'Vertical'
+    $prayer.BorderStyle = 'None'
+    $prayer.BackColor = $gateForm.BackColor
+    $prayer.ForeColor = $gateForm.ForeColor
+    $prayer.Font = New-Object System.Drawing.Font('Georgia', 18)
+    $prayer.TabStop = $false
+    $prayer.Text = $readingsText
+    $prayer.SetBounds($cx - 450, 290, 900, [Math]::Max(200, $screen.Height - 290 - 130))
     $gateForm.Controls.Add($prayer)
 
     $mino = New-Object System.Windows.Forms.Button
     $mino.Text = 'Menologio'
     $mino.ForeColor = [System.Drawing.Color]::Black
-    $mino.SetBounds($cx - 400, 560, 260, 48)
+    $mino.SetBounds($cx - 400, $screen.Height - 90, 260, 48)
     $gateForm.Controls.Add($mino)
 
     $wa = New-Object System.Windows.Forms.Button
     $wa.Text = 'WhatsApp'
     $wa.ForeColor = [System.Drawing.Color]::Black
-    $wa.SetBounds($cx - 130, 560, 260, 48)
+    $wa.SetBounds($cx - 130, $screen.Height - 90, 260, 48)
     $gateForm.Controls.Add($wa)
 
     $small = New-Object System.Windows.Forms.Button
     $small.Text = 'Riduci a icona'
     $small.ForeColor = [System.Drawing.Color]::Black
-    $small.SetBounds($cx + 140, 560, 260, 48)
+    $small.SetBounds($cx + 140, $screen.Height - 90, 260, 48)
     $gateForm.Controls.Add($small)
 
     # A browser needs a few seconds before its window shows the page title, so don't minimize browsers right after opening one.
@@ -859,7 +828,15 @@ function Register-Gate {
     } catch { }
 }
 
+function Copy-Readings {
+    try {
+        $src = Join-Path (Split-Path -Parent $PSCommandPath) 'readings.json'
+        if (Test-Path -LiteralPath $src) { Copy-Item -LiteralPath $src -Destination (Join-Path $AppDir 'readings.json') -Force }
+    } catch { }
+}
+
 function Write-Launcher {
+    Copy-Readings
     Copy-Item -LiteralPath $PSCommandPath -Destination $Script -Force
     $cmd = 'CreateObject("WScript.Shell").Run "powershell.exe -NoProfile -ExecutionPolicy Bypass -STA -WindowStyle Hidden -File ""' +
            $Script + '"" -Overlay", 0, False'
@@ -885,16 +862,6 @@ function Register-Relaunch([bool]$forever) {
     }
 }
 
-function Start-Unlock([string]$typed) {
-    # Returns: ok | wrong | used
-    if (Test-UnlockUsedToday) { return 'used' }
-    $today = Get-IsoToday
-    if ($typed.Trim() -ne (Get-UnlockCode $today)) { return 'wrong' }
-    [datetime]::UtcNow.AddMinutes($PauseMinutes).ToString('o') | Set-Content -LiteralPath $PauseFile -Encoding ASCII
-    $today | Set-Content -LiteralPath $LastFile -Encoding ASCII
-    return 'ok'
-}
-
 $always = Test-Always
 $until = Get-LockUntil
 if (-not $always -and $until -ne $null -and $until -gt [datetime]::UtcNow) {
@@ -905,7 +872,7 @@ if (-not $always -and $until -ne $null -and $until -gt [datetime]::UtcNow) {
 }
 if ($always -and (Test-Path $Vbs)) {
     # Opening the app again refreshes the installed copy and re-applies protection and hiding (takes full effect after a restart).
-    try { if ($PSCommandPath -ne $Script) { Copy-Item -LiteralPath $PSCommandPath -Destination $Script -Force } } catch { }
+    try { if ($PSCommandPath -ne $Script) { Copy-Item -LiteralPath $PSCommandPath -Destination $Script -Force; Copy-Readings } } catch { }
     Protect-AppDir
     Register-Gate
     Start-Overlay
@@ -926,7 +893,7 @@ if ($always) {
 [System.Windows.Forms.Application]::EnableVisualStyles()
 $form = New-Object System.Windows.Forms.Form
 $form.Text = 'Corner Lock'
-$form.ClientSize = New-Object System.Drawing.Size(340, $(if ($always) { 440 } else { 395 }))
+$form.ClientSize = New-Object System.Drawing.Size(340, 395)
 $form.FormBorderStyle = 'FixedDialog'
 $form.MaximizeBox = $false
 $form.StartPosition = 'CenterScreen'
@@ -966,8 +933,8 @@ $choose = New-Object System.Windows.Forms.Button
 $choose.Text = 'Choose images (1 to 4)...'
 $choose.SetBounds(20, 180, 300, 40)
 $choose.Add_Click({
-    if ($always -and -not (Test-Paused)) {
-        [System.Windows.Forms.MessageBox]::Show('Images can be changed only during the daily break.', 'Corner Lock') | Out-Null
+    if ($always) {
+        [System.Windows.Forms.MessageBox]::Show('Always on: the images are fixed.', 'Corner Lock') | Out-Null
         return
     }
     $dlg = New-Object System.Windows.Forms.OpenFileDialog
@@ -1028,7 +995,7 @@ if (-not $always) {
     $form.Controls.Add($lock)
 
     $alwaysBtn = New-Object System.Windows.Forms.Button
-    $alwaysBtn.Text = 'Always on (10-minute break a day)'
+    $alwaysBtn.Text = 'Always on (no break)'
     $alwaysBtn.SetBounds(20, 290, 300, 48)
     $alwaysBtn.Add_Click({
         if ($script:chosen.Count -eq 0) {
@@ -1036,13 +1003,12 @@ if (-not $always) {
             return
         }
         $answer = [System.Windows.Forms.MessageBox]::Show(
-            "The images stay in your screen corners all the time, and come back after a restart.`n`nThe only break is 10 minutes once a day, with the code the Menologio shows after the day's readings.`n`nThere is no off switch in the app.`n`nTurn it on?",
+            "The images stay in your screen corners all the time, and come back after a restart.`n`nThere is no break and no off switch in the app. Choose the images first: they can't be changed afterwards.`n`nTurn it on?",
             'Corner Lock', 'YesNo', 'Warning')
         if ($answer -ne 'Yes') { return }
         try {
             Save-Images $script:chosen
             Write-Launcher
-            Remove-Item -LiteralPath $PauseFile, $LastFile -Force -ErrorAction SilentlyContinue
             'on' | Set-Content -LiteralPath $AlwaysFile -Encoding ASCII
         } catch {
             [System.Windows.Forms.MessageBox]::Show("Something went wrong:`n$($_.Exception.Message)", 'Corner Lock') | Out-Null
@@ -1057,58 +1023,15 @@ if (-not $always) {
     $form.Controls.Add($alwaysBtn)
 
     $hint = New-Object System.Windows.Forms.Label
-    $hint.Text = 'Always on: no way out except the daily break.'
+    $hint.Text = 'Always on: no break. Choose the images first.'
     $hint.ForeColor = [System.Drawing.Color]::Gray
     $hint.SetBounds(20, 345, 300, 40)
     $form.Controls.Add($hint)
 } else {
     $info = New-Object System.Windows.Forms.Label
-    $info.SetBounds(20, 230, 300, 50)
+    $info.Text = "Always on. No break and no way out inside the app.`n`nAfter 8 hours unused, the first input starts 5 minutes of prayer and the day's readings."
+    $info.SetBounds(20, 230, 300, 120)
     $form.Controls.Add($info)
-
-    $open = New-Object System.Windows.Forms.Button
-    $open.Text = 'Open the Menologio (readings)'
-    $open.SetBounds(20, 285, 300, 36)
-    $open.Add_Click({ Start-Process $MenologioUrl })
-    $form.Controls.Add($open)
-
-    $code = New-Object System.Windows.Forms.TextBox
-    $code.MaxLength = 6
-    $code.TextAlign = 'Center'
-    $code.SetBounds(20, 330, 300, 30)
-    $form.Controls.Add($code)
-
-    $go = New-Object System.Windows.Forms.Button
-    $go.Text = 'Break for 10 minutes'
-    $go.SetBounds(20, 372, 300, 44)
-    $go.Add_Click({
-        switch (Start-Unlock $code.Text) {
-            'ok'    { $code.Text = ''; [System.Windows.Forms.MessageBox]::Show('Break started: 10 minutes.', 'Corner Lock') | Out-Null }
-            'wrong' { [System.Windows.Forms.MessageBox]::Show("That code is not right for today.", 'Corner Lock') | Out-Null }
-            'used'  { [System.Windows.Forms.MessageBox]::Show("Today's break is already used.", 'Corner Lock') | Out-Null }
-        }
-        Update-Status
-    })
-    $form.Controls.Add($go)
-
-    function Update-Status {
-        $paused = Test-Paused
-        $used = Test-UnlockUsedToday
-        $code.Enabled = (-not $paused) -and (-not $used)
-        $go.Enabled = (-not $paused) -and (-not $used)
-        if ($paused) {
-            $info.Text = "Break: the corners are back in $(Format-Left (Get-PauseUntil)).`nYou can change images now."
-        } elseif ($used) {
-            $info.Text = "Always on. Today's break is used. The next one opens tomorrow."
-        } else {
-            $info.Text = "Always on. Read today's readings in the Menologio: it then shows a code for a 10-minute break."
-        }
-    }
-    Update-Status
-    $tick = New-Object System.Windows.Forms.Timer
-    $tick.Interval = 5000
-    $tick.Add_Tick({ Update-Status })
-    $tick.Start()
 }
 
 $form.ShowDialog() | Out-Null

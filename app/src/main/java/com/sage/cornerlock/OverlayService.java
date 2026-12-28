@@ -26,7 +26,7 @@ import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
 
-/** Keeps the four corner images on screen: until the 24-hour lock ends, or always, apart from the daily break. */
+/** Keeps the four corner images on screen: until the 24-hour lock ends, or always. */
 public class OverlayService extends Service {
     private static final String CHANNEL = "cornerlock";
     private static final int NOTIF_ID = 1;
@@ -53,14 +53,12 @@ public class OverlayService extends Service {
                 return;
             }
             boolean canDraw = Settings.canDrawOverlays(c);
-            boolean paused = Lock.paused(c);
-            if (!canDraw || paused) removeOverlays();
+            if (!canDraw) removeOverlays();
             else if (views.isEmpty()) addOverlays();
             startForegroundNow(canDraw);
 
             long now = System.currentTimeMillis();
             long delay = 60_000;
-            if (paused) delay = Math.min(delay, Lock.pauseUntil(c) - now);
             if (!Lock.alwaysOn(c)) delay = Math.min(delay, Lock.until(c) - now);
             handler.postDelayed(this, Math.max(1000, delay));
         }
@@ -100,14 +98,9 @@ public class OverlayService extends Service {
         String text;
         if (!canDraw) {
             text = "Overlay permission is off. Tap to turn it back on.";
-        } else if (Lock.paused(this)) {
-            title = "Corner Lock: break";
-            text = "Back on at " + clock.format(new Date(Lock.pauseUntil(this)));
         } else if (Lock.alwaysOn(this)) {
             title = "Corner Lock is always on";
-            text = Lock.unlockUsedToday(this)
-                    ? "Today's 10-minute break is used."
-                    : "10-minute break: do the readings in the Menologio first.";
+            text = "No break. The morning gate starts after 8 hours unused.";
         } else {
             text = "Ends at " + clock.format(new Date(Lock.until(this)))
                     + " (" + Lock.remainingText(Lock.until(this) - now) + " left)";

@@ -9,13 +9,13 @@ import android.os.PowerManager;
 import android.provider.Settings;
 
 /**
- * The morning gate: after at least 8 hours without using the phone, the first unlock starts a 10-minute
+ * The morning gate: after at least 8 hours without using the phone, the first unlock starts a 5-minute
  * full-screen state. During it only WhatsApp, the browser (for the Menologio), calls and the keyboard are usable.
  * Only active in "always on" mode.
  */
 final class Gate {
     static final long IDLE_MS = 8L * 60 * 60 * 1000;
-    static final long DURATION_MS = 10L * 60 * 1000;
+    static final long DURATION_MS = 5L * 60 * 1000;
 
     private static final String PREFS = "cornerlock";
     private static final String K_LAST = "gate_last_active";
