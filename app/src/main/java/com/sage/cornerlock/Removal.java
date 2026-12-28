@@ -12,6 +12,7 @@ import java.time.ZoneId;
 /**
  * Uninstalling (and the other ways of undoing always-on) is possible only between 08:00 and 09:00 local time,
  * and only after typing that day's code, which the app itself shows during that hour.
+ * The first correct code only registers a request; the removal opens the next day, in the same window.
  */
 final class Removal {
     static final int FROM_HOUR = 8, TO_HOUR = 9;
@@ -19,6 +20,7 @@ final class Removal {
 
     private static final String PREFS = "cornerlock";
     private static final String K_OK_UNTIL = "removal_ok_until";
+    private static final String K_REQUESTED = "removal_requested_on";
 
     private Removal() {}
 
@@ -55,11 +57,24 @@ final class Removal {
         return inWindow() && System.currentTimeMillis() < until;
     }
 
-    static boolean confirm(Context c, String typed) {
-        if (!inWindow() || typed == null || !typed.trim().equals(todaysCode())) return false;
-        long until = Math.min(System.currentTimeMillis() + GRACE_MS, windowEnd());
-        prefs(c).edit().putLong(K_OK_UNTIL, until).apply();
-        return true;
+    enum Result { WRONG, REQUESTED, ALREADY_REQUESTED, OK }
+
+    /** The day a removal was requested, or "" if none. */
+    static String requestedOn(Context c) { return prefs(c).getString(K_REQUESTED, ""); }
+
+    static Result confirm(Context c, String typed) {
+        if (!inWindow() || typed == null || !typed.trim().equals(todaysCode())) return Result.WRONG;
+        LocalDate today = LocalDate.now();
+        String req = requestedOn(c);
+        if (req.equals(today.toString())) return Result.ALREADY_REQUESTED;
+        if (!req.isEmpty() && LocalDate.parse(req).plusDays(1).equals(today)) {
+            long until = Math.min(System.currentTimeMillis() + GRACE_MS, windowEnd());
+            prefs(c).edit().putLong(K_OK_UNTIL, until).remove(K_REQUESTED).apply();
+            return Result.OK;
+        }
+        // No request, or one that went stale (a missed day): start over, the removal opens tomorrow.
+        prefs(c).edit().putString(K_REQUESTED, today.toString()).apply();
+        return Result.REQUESTED;
     }
 
     static long okUntil(Context c) { return prefs(c).getLong(K_OK_UNTIL, 0); }
