@@ -6,9 +6,15 @@
 # The images sit in the four corners of every screen, click-through,
 # and are relaunched every minute (also after a restart).
 
-param([switch]$Overlay, [switch]$Gate)
+param([switch]$Overlay, [switch]$Gate, [switch]$InstallSystem, [string]$From = '')
 
-$AppDir   = Join-Path $env:LOCALAPPDATA 'CornerLock'
+# Per-user state folder, or (after "protect every account") one shared folder for the whole PC.
+$UserDir = Join-Path $env:LOCALAPPDATA 'CornerLock'
+$SysDir  = Join-Path $env:ProgramData 'CornerLock'
+$AppDir  = if ($InstallSystem -or (Test-Path -LiteralPath (Join-Path $SysDir 'always.txt'))) { $SysDir } else { $UserDir }
+$SystemMode = ($AppDir -eq $SysDir)
+$script:SysPrincipal = $null   # set while installing for every account: the task then runs for any user who logs on
+$script:InstallError = $null
 $LockFile = Join-Path $AppDir 'until.txt'
 $AlwaysFile = Join-Path $AppDir 'always.txt'
 $Script   = Join-Path $AppDir 'CornerLock.ps1'
@@ -802,8 +808,14 @@ function Save-Images($images) {
 
 # Deny deleting the state folder and everything in it (for this user), and hide the folder and the task.
 function Protect-AppDir {
-    $who = [Security.Principal.WindowsIdentity]::GetCurrent().Name
-    & icacls.exe $AppDir /deny "${who}:(OI)(CI)(DE,DC)" | Out-Null
+    if ($SystemMode) {
+        # Shared folder: no account, administrators included, can delete inside it without first changing its permissions.
+        & icacls.exe $AppDir /deny '*S-1-5-32-545:(OI)(CI)(DE,DC)' | Out-Null
+        & icacls.exe $AppDir /deny '*S-1-5-32-544:(OI)(CI)(DE,DC)' | Out-Null
+    } else {
+        $who = [Security.Principal.WindowsIdentity]::GetCurrent().Name
+        & icacls.exe $AppDir /deny "${who}:(OI)(CI)(DE,DC)" | Out-Null
+    }
     & attrib.exe +h +s $AppDir | Out-Null
     try {
         $t = Get-ScheduledTask -TaskName $TaskName -ErrorAction Stop
@@ -823,9 +835,11 @@ function Register-Gate {
                       (New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) -RepetitionInterval (New-TimeSpan -Minutes 1) -RepetitionDuration (New-TimeSpan -Days 3650)))
         $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `
                         -StartWhenAvailable -MultipleInstances IgnoreNew -Hidden
+        $extra = @{}
+        if ($script:SysPrincipal) { $extra.Principal = $script:SysPrincipal }
         Register-ScheduledTask -TaskName $GateTask -Action $action -Trigger $triggers -Settings $settings -Force `
-            -ErrorAction Stop | Out-Null
-    } catch { }
+            -ErrorAction Stop @extra | Out-Null
+    } catch { $script:InstallError = $_.Exception.Message }
 }
 
 function Copy-Readings {
@@ -837,7 +851,7 @@ function Copy-Readings {
 
 function Write-Launcher {
     Copy-Readings
-    Copy-Item -LiteralPath $PSCommandPath -Destination $Script -Force
+    if ($PSCommandPath -ne $Script) { Copy-Item -LiteralPath $PSCommandPath -Destination $Script -Force }
     $cmd = 'CreateObject("WScript.Shell").Run "powershell.exe -NoProfile -ExecutionPolicy Bypass -STA -WindowStyle Hidden -File ""' +
            $Script + '"" -Overlay", 0, False'
     Set-Content -LiteralPath $Vbs -Value $cmd -Encoding Unicode
@@ -853,13 +867,50 @@ function Register-Relaunch([bool]$forever) {
         if ($forever) { $triggers += New-ScheduledTaskTrigger -AtLogOn }
         $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `
                         -StartWhenAvailable -MultipleInstances IgnoreNew
+        $extra = @{}
+        if ($script:SysPrincipal) { $extra.Principal = $script:SysPrincipal; $settings.Hidden = $true }
         Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger $triggers -Settings $settings -Force `
-            -ErrorAction Stop | Out-Null
+            -ErrorAction Stop @extra | Out-Null
     } catch {
+        if ($InstallSystem) { $script:InstallError = $_.Exception.Message; return }
         [System.Windows.Forms.MessageBox]::Show(
             "The corners are on, but Windows wouldn't let me set up the auto-relaunch:`n$($_.Exception.Message)`n`nIf the overlay gets closed or the PC restarts, open Corner Lock again to bring it back.",
             'Corner Lock') | Out-Null
     }
+}
+
+# "Protect every account": one shared folder under ProgramData and tasks that start at the log-on of ANY account,
+# so a new Windows account does not get around the corners. Runs elevated (the app asks Windows for administrator rights).
+function Install-System {
+    New-Item -ItemType Directory -Force -Path $AppDir | Out-Null
+    & icacls.exe $AppDir /grant '*S-1-5-32-545:(OI)(CI)M' | Out-Null   # every account can read and write the state
+    if ($From -and (Test-Path -LiteralPath $From)) {
+        foreach ($f in @(Get-ChildItem -LiteralPath $From -File -ErrorAction SilentlyContinue |
+                         Where-Object { $_.Name -match '^(image[0-9]\.dat|readings\.json|active\.txt)$' })) {
+            Copy-Item -LiteralPath $f.FullName -Destination (Join-Path $AppDir $f.Name) -Force
+        }
+    }
+    Write-Launcher
+    'on' | Set-Content -LiteralPath $AlwaysFile -Encoding ASCII
+    $script:SysPrincipal = New-ScheduledTaskPrincipal -GroupId 'S-1-5-32-545' -RunLevel Limited
+    Register-Relaunch $true
+    Register-Gate
+    Protect-AppDir
+}
+
+if ($InstallSystem) {
+    try { Install-System } catch { $script:InstallError = $_.Exception.Message }
+    if ($script:InstallError) { exit 2 }
+    exit 0
+}
+
+# Asks Windows for administrator rights and installs for every account. Returns the exit code, or -1 if refused.
+function Start-SystemInstall {
+    try {
+        $argList = '-NoProfile -ExecutionPolicy Bypass -File "{0}" -InstallSystem -From "{1}"' -f $PSCommandPath, $UserDir
+        $p = Start-Process -FilePath 'powershell.exe' -ArgumentList $argList -Verb RunAs -Wait -PassThru -WindowStyle Hidden
+        return $p.ExitCode
+    } catch { return -1 }
 }
 
 $always = Test-Always
@@ -873,8 +924,7 @@ if (-not $always -and $until -ne $null -and $until -gt [datetime]::UtcNow) {
 if ($always -and (Test-Path $Vbs)) {
     # Opening the app again refreshes the installed copy and re-applies protection and hiding (takes full effect after a restart).
     try { if ($PSCommandPath -ne $Script) { Copy-Item -LiteralPath $PSCommandPath -Destination $Script -Force; Copy-Readings } } catch { }
-    Protect-AppDir
-    Register-Gate
+    if (-not $SystemMode) { Protect-AppDir; Register-Gate }
     Start-Overlay
 }
 
@@ -1032,6 +1082,35 @@ if (-not $always) {
     $info.Text = "Always on. No break and no way out inside the app.`n`nAfter 8 hours unused, the first input starts 5 minutes of prayer and the day's readings."
     $info.SetBounds(20, 230, 300, 120)
     $form.Controls.Add($info)
+    $form.ClientSize = New-Object System.Drawing.Size(340, 470)
+    if ($SystemMode) {
+        $all = New-Object System.Windows.Forms.Label
+        $all.Text = 'Active for every account on this PC.'
+        $all.ForeColor = [System.Drawing.Color]::Gray
+        $all.SetBounds(20, 360, 300, 40)
+        $form.Controls.Add($all)
+    } else {
+        $allBtn = New-Object System.Windows.Forms.Button
+        $allBtn.Text = 'Protect every account on this PC'
+        $allBtn.SetBounds(20, 355, 300, 48)
+        $allBtn.Add_Click({
+            $answer = [System.Windows.Forms.MessageBox]::Show(
+                "Corner Lock will run for every Windows account on this PC, new ones included.`n`nWindows will ask for administrator rights once.`n`nContinue?",
+                'Corner Lock', 'YesNo', 'Warning')
+            if ($answer -ne 'Yes') { return }
+            $code = Start-SystemInstall
+            if ($code -eq 0) {
+                [System.Windows.Forms.MessageBox]::Show("Done. Corner Lock now starts for every account.`n`nRestart the PC to apply it fully.", 'Corner Lock') | Out-Null
+                try { Start-Process -FilePath 'wscript.exe' -ArgumentList ('"' + (Join-Path $SysDir 'run-overlay.vbs') + '"') } catch { }
+                $form.Close()
+            } elseif ($code -eq -1) {
+                [System.Windows.Forms.MessageBox]::Show('Windows did not give the administrator rights, so nothing changed.', 'Corner Lock') | Out-Null
+            } else {
+                [System.Windows.Forms.MessageBox]::Show("It didn't work (code $code). Nothing else changed.", 'Corner Lock') | Out-Null
+            }
+        })
+        $form.Controls.Add($allBtn)
+    }
 }
 
 $form.ShowDialog() | Out-Null

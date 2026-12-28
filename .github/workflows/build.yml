@@ -116,3 +116,35 @@ jobs:
           Add-Type -ReferencedAssemblies System.Windows.Forms, System.Drawing -TypeDefinition $m[0].Groups[1].Value
           $idle = [CornerLock.Overlay].GetMethod('IdleMs', [Reflection.BindingFlags]'NonPublic, Static').Invoke($null, @())
           "idle ms: $idle"
+      - name: Install for every account
+        shell: powershell
+        run: |
+          $from = [string](Join-Path $env:TEMP 'clfrom')
+          Remove-Item $from -Recurse -Force -ErrorAction SilentlyContinue
+          New-Item -ItemType Directory $from | Out-Null
+          [IO.File]::WriteAllBytes("$from\image1.dat", [byte[]](1,2,3))
+          $p = Start-Process powershell.exe -Wait -PassThru -ArgumentList '-NoProfile','-ExecutionPolicy','Bypass','-File','windows\CornerLock.ps1','-InstallSystem','-From',$from
+          if ($p.ExitCode -ne 0) { throw "install exit code $($p.ExitCode)" }
+          $sys = Join-Path $env:ProgramData 'CornerLock'
+          foreach ($f in 'always.txt','CornerLock.ps1','run-overlay.vbs','run-gate.vbs','image1.dat','readings.json') {
+            if (-not (Test-Path -LiteralPath "$sys\$f")) { throw "missing $f" }
+          }
+          if ((Get-Item -LiteralPath "$sys\image1.dat").Length -ne 3) { throw 'image not copied' }
+          foreach ($n in 'CornerLock','CornerLockGate') {
+            $t = Get-ScheduledTask -TaskName $n
+            if ($t.Principal.GroupId -notmatch 'Users|S-1-5-32-545') { throw "$n not for the Users group: '$($t.Principal.GroupId)'" }
+            if (-not ($t.Triggers | Where-Object { $_.CimClass.CimClassName -eq 'MSFT_TaskLogonTrigger' })) { throw "$n has no log-on trigger" }
+            if (-not $t.Settings.Hidden) { throw "$n is not hidden" }
+          }
+          # the shared folder blocks deleting for everybody, and the script finds it as its state folder
+          $blocked = $true
+          try { Remove-Item -LiteralPath "$sys\always.txt" -Force -ErrorAction Stop; $blocked = $false } catch { }
+          if (-not $blocked) { throw 'always.txt could be deleted' }
+          'install OK'
+          # clean up
+          Unregister-ScheduledTask -TaskName CornerLock -Confirm:$false
+          Unregister-ScheduledTask -TaskName CornerLockGate -Confirm:$false
+          & attrib.exe -h -s $sys
+          & icacls.exe $sys /remove:d '*S-1-5-32-545' '*S-1-5-32-544' | Out-Null
+          Remove-Item $sys, $from -Recurse -Force
+          'OK'

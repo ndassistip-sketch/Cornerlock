@@ -77,3 +77,5 @@ Inside the apps there is no way to cancel. Outside them, you could still get rid
 - **Windows:** deleting the "CornerLock" scheduled task, or the folder `%LOCALAPPDATA%\CornerLock`, or changing the clock.
 
 Each of those takes deliberate steps, which is the point.
+
+**Every account on the PC (Windows).** In the Always-on window, "Protect every account on this PC" asks Windows for administrator rights once. It moves the state to a shared folder and starts the corners at the log-on of any account, new ones included. A restart applies it fully.
