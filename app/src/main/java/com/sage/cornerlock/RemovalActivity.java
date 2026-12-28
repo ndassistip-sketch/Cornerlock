@@ -42,8 +42,7 @@ public class RemovalActivity extends Activity {
             ok.setOnClickListener(v -> finish());
             root.addView(ok);
         } else {
-            msg.setText("Scrivi il codice di oggi. Lo trovi nella schermata principale di Corner Lock.\n\n"
-                    + "La prima volta registra solo la richiesta: si pu\u00f2 togliere il giorno dopo, nella stessa ora.");
+            msg.setText("Scrivi il codice di oggi. Lo trovi nella schermata principale di Corner Lock.");
             EditText code = new EditText(this);
             code.setInputType(InputType.TYPE_CLASS_NUMBER);
             code.setFilters(new InputFilter[]{new InputFilter.LengthFilter(6)});
@@ -53,24 +52,12 @@ public class RemovalActivity extends Activity {
             Button go = new Button(this);
             go.setText("Conferma");
             go.setOnClickListener(v -> {
-                Removal.Result r = Removal.confirm(this, code.getText().toString());
-                switch (r) {
-                    case OK:
-                        String until = DateFormat.getTimeInstance(DateFormat.SHORT).format(new Date(Removal.okUntil(this)));
-                        Toast.makeText(this, "Hai tempo fino alle " + until + ". Riprova ora.", Toast.LENGTH_LONG).show();
-                        finish();
-                        break;
-                    case REQUESTED:
-                        Toast.makeText(this, "Richiesta registrata. Si pu\u00f2 togliere domani, tra le " + Removal.FROM_HOUR
-                                + ":00 e le " + Removal.TO_HOUR + ":00, con il codice di domani.", Toast.LENGTH_LONG).show();
-                        finish();
-                        break;
-                    case ALREADY_REQUESTED:
-                        Toast.makeText(this, "Gi\u00e0 richiesto oggi. Torna domani.", Toast.LENGTH_LONG).show();
-                        finish();
-                        break;
-                    default:
-                        Toast.makeText(this, "Codice sbagliato.", Toast.LENGTH_LONG).show();
+                if (Removal.confirm(this, code.getText().toString())) {
+                    String until = DateFormat.getTimeInstance(DateFormat.SHORT).format(new Date(Removal.okUntil(this)));
+                    Toast.makeText(this, "Hai tempo fino alle " + until + ". Riprova ora.", Toast.LENGTH_LONG).show();
+                    finish();
+                } else {
+                    Toast.makeText(this, "Codice sbagliato.", Toast.LENGTH_LONG).show();
                 }
             });
             root.addView(go);
