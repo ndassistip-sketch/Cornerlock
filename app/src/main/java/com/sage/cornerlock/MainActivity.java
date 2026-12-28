@@ -50,6 +50,8 @@ public class MainActivity extends Activity {
     private TextView gateInfo;
     private Button gateBtn;
     private Button gateTestBtn;
+    private TextView adminInfo;
+    private Button adminBtn;
     private final Button[] sizeBtns = new Button[Lock.SIZE_DP.length];
     private TextView status;
     private String previewKey = "";
@@ -153,6 +155,21 @@ public class MainActivity extends Activity {
                 .setPositiveButton("Start", (dlg, which) -> Gate.startNow(this))
                 .show());
         unlockBox.addView(gateTestBtn);
+        adminInfo = new TextView(this);
+        adminInfo.setGravity(Gravity.CENTER);
+        adminInfo.setPadding(0, Math.round(16 * d), 0, 0);
+        unlockBox.addView(adminInfo);
+        adminBtn = new Button(this);
+        adminBtn.setText("Protect against uninstall");
+        adminBtn.setOnClickListener(v -> {
+            Intent i = new Intent(android.app.admin.DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN);
+            i.putExtra(android.app.admin.DevicePolicyManager.EXTRA_DEVICE_ADMIN,
+                    new android.content.ComponentName(this, AdminReceiver.class));
+            i.putExtra(android.app.admin.DevicePolicyManager.EXTRA_ADD_EXPLANATION,
+                    "Android will then refuse to uninstall Corner Lock.");
+            startActivity(i);
+        });
+        unlockBox.addView(adminBtn);
         root.addView(unlockBox, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
@@ -212,6 +229,9 @@ public class MainActivity extends Activity {
         unlockBox.setVisibility(always ? View.VISIBLE : View.GONE);
         boolean gateOn = Gate.serviceEnabled(this);
         gateBtn.setVisibility(gateOn ? View.GONE : View.VISIBLE);
+        boolean adminOn = Gate.adminActive(this);
+        adminBtn.setVisibility(adminOn ? View.GONE : View.VISIBLE);
+        adminInfo.setText(adminOn ? "Uninstall protection is on." : "Uninstall protection is off.");
         long idle = Gate.lastActive(this) == 0 ? -1 : (System.currentTimeMillis() - Gate.lastActive(this)) / 60000;
         String usedAgo = idle < 0 ? "not recorded yet" : (idle / 60) + "h " + (idle % 60) + "m ago";
         gateInfo.setText((Gate.active(this)

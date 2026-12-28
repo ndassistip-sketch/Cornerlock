@@ -1,6 +1,7 @@
 package com.sage.cornerlock;
 
 import android.app.KeyguardManager;
+import android.app.admin.DevicePolicyManager;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
@@ -105,6 +106,11 @@ final class Gate {
                 || pkg.equals("com.android.server.telecom") || pkg.equals("com.google.android.apps.tachyon")
                 || pkg.startsWith("com.google.android.inputmethod")       // keyboard
                 || pkg.equals("com.google.android.permissioncontroller");
+    }
+
+    static boolean adminActive(Context c) {
+        DevicePolicyManager dpm = (DevicePolicyManager) c.getSystemService(Context.DEVICE_POLICY_SERVICE);
+        return dpm != null && dpm.isAdminActive(new ComponentName(c, AdminReceiver.class));
     }
 
     static boolean serviceEnabled(Context c) {
