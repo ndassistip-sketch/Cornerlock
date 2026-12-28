@@ -18,7 +18,7 @@ It can't be closed before the time is up. Only WhatsApp and the Menologio (and, 
 
 - **Phone:** only an unlock counts as use (a lit screen does not). It needs the "Corner Lock morning gate" Accessibility permission so other apps are pushed back. The main screen has a test button.
 - **PC:** the first keyboard or mouse input after 8 hours starts it. The gate window can be minimized, but while it is minimized any window that isn't WhatsApp or the Menologio is minimized again.
-- **Android uninstall protection:** the main screen has a "Protect against uninstall" button (device administrator: Android then refuses to uninstall the app). With always on and the Accessibility permission, the system's uninstall confirmation and the screen that turns off the administrator are pushed back. Only window class names are read, never content.
+- **Android uninstall protection:** the main screen has a "Protect against uninstall" button (device administrator: Android then refuses to uninstall the app). With always on and the Accessibility permission, the system's uninstall confirmation and the screen that turns off the administrator are pushed back. Only window class names are read, never content. Removal is possible only between 08:00 and 09:00, after typing that day's code, which the main screen shows during that hour (then 10 minutes, never past 09:00). The date and time settings are guarded the same way.
 - **Windows:** the state folder and the scheduled tasks are hidden and protected against deletion. If something is removed anyway, the running overlay puts it back within seconds, shows a banner and makes the corners twice as big for 10 minutes.
 
 The readings come from `readings.json` (generated from the Menologio's calendar, until the end of 2029).

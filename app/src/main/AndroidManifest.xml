@@ -51,6 +51,12 @@
             </intent-filter>
         </receiver>
 
+        <activity
+            android:name=".RemovalActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:launchMode="singleTask" />
+
         <service
             android:name=".GateService"
             android:exported="true"

@@ -231,7 +231,10 @@ public class MainActivity extends Activity {
         gateBtn.setVisibility(gateOn ? View.GONE : View.VISIBLE);
         boolean adminOn = Gate.adminActive(this);
         adminBtn.setVisibility(adminOn ? View.GONE : View.VISIBLE);
-        adminInfo.setText(adminOn ? "Uninstall protection is on." : "Uninstall protection is off.");
+        adminInfo.setText((adminOn ? "Uninstall protection is on." : "Uninstall protection is off.")
+                + (always ? (Removal.inWindow()
+                        ? "\nRemoval code for today (valid until " + Removal.TO_HOUR + ":00): " + Removal.todaysCode()
+                        : "\nRemoval is possible only between " + Removal.FROM_HOUR + ":00 and " + Removal.TO_HOUR + ":00, with a code shown here.") : ""));
         long idle = Gate.lastActive(this) == 0 ? -1 : (System.currentTimeMillis() - Gate.lastActive(this)) / 60000;
         String usedAgo = idle < 0 ? "not recorded yet" : (idle / 60) + "h " + (idle % 60) + "m ago";
         gateInfo.setText((Gate.active(this)
