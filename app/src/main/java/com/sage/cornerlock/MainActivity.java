@@ -3,6 +3,7 @@ package com.sage.cornerlock;
 import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.app.TimePickerDialog;
 import android.content.ActivityNotFoundException;
 import android.content.ClipData;
 import android.content.Intent;
@@ -53,6 +54,8 @@ public class MainActivity extends Activity {
     private CheckBox focusDiscord;
     private CheckBox focusChrome;
     private CheckBox focusYoutube;
+    private TextView restInfo;
+    private TextView alarmInfo;
     private TextView gateInfo;
     private Button gateBtn;
     private Button gateTestBtn;
@@ -204,7 +207,43 @@ public class MainActivity extends Activity {
             focusRow.addView(b, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         }
         focusBox.addView(focusRow);
+        restInfo = new TextView(this);
+        restInfo.setGravity(Gravity.CENTER);
+        restInfo.setPadding(0, Math.round(16 * d), 0, 0);
+        focusBox.addView(restInfo);
+        Button restBtn = new Button(this);
+        restBtn.setText("Riposo fino alle 7:00");
+        restBtn.setOnClickListener(v -> new AlertDialog.Builder(this)
+                .setTitle("Riposo fino alle 7:00?")
+                .setMessage("YouTube, Instagram, TikTok, Facebook, X, Reddit e Snapchat tornano alla home fino a domani alle 7:00. "
+                        + "Il resto resta aperto. Non si pu\u00f2 annullare. Parte da solo anche dopo la preghiera della notte.")
+                .setNegativeButton("Annulla", null)
+                .setPositiveButton("Avvia", (dlg, w) -> { Rest.startUntilMorning(this); refresh(); })
+                .show());
+        focusBox.addView(restBtn);
         root.addView(focusBox, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        // The optional alarm: rings until the Jesus prayer is typed or said. Meant as an extra, not as the only alarm.
+        LinearLayout alarmBox = new LinearLayout(this);
+        alarmBox.setOrientation(LinearLayout.VERTICAL);
+        alarmBox.setPadding(0, Math.round(24 * d), 0, 0);
+        alarmInfo = new TextView(this);
+        alarmInfo.setGravity(Gravity.CENTER);
+        alarmBox.addView(alarmInfo);
+        LinearLayout alarmRow = new LinearLayout(this);
+        alarmRow.setOrientation(LinearLayout.HORIZONTAL);
+        Button alarmSet = new Button(this);
+        alarmSet.setText("Imposta sveglia");
+        alarmSet.setOnClickListener(v -> new TimePickerDialog(this, (tp, h, m) -> { Alarms.set(this, h, m); refresh(); },
+                Alarms.hour(this), Alarms.minute(this), true).show());
+        alarmRow.addView(alarmSet, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        Button alarmOff = new Button(this);
+        alarmOff.setText("Spegni sveglia");
+        alarmOff.setOnClickListener(v -> { Alarms.turnOff(this); refresh(); });
+        alarmRow.addView(alarmOff, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        alarmBox.addView(alarmRow);
+        root.addView(alarmBox, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         status = new TextView(this);
@@ -282,6 +321,12 @@ public class MainActivity extends Activity {
                 ? "Focus on until " + java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(new java.util.Date(Focus.until(this)))
                 : "Focus mode: shuts every app except calls, WhatsApp, Kindle, Claude, ChatGPT, Gemini and YouTube Music. Pick how long.");
         if (!Focus.lastBlocked(this).isEmpty()) focusInfo.append("\nLast app sent back: " + Focus.lastBlocked(this));
+        restInfo.setText(Rest.active(this)
+                ? "Riposo attivo fino alle " + java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(new java.util.Date(Rest.until(this)))
+                : "Riposo: limita YouTube, Instagram e simili fino alle 7:00.");
+        alarmInfo.setText(Alarms.enabled(this)
+                ? "Sveglia alle " + Alarms.timeText(this) + ". Si spegne scrivendo o dicendo la preghiera di Ges\u00f9. Tieni anche la sveglia normale."
+                : "Sveglia di Corner Lock spenta.");
         gateBtn.setVisibility(gateOn ? View.GONE : View.VISIBLE);
         boolean adminOn = Gate.adminActive(this);
         adminBtn.setVisibility(adminOn ? View.GONE : View.VISIBLE);

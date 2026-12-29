@@ -62,6 +62,7 @@ final class Focus {
                 || pkg.equals("com.google.android.gms")
                 || pkg.contains("deskclock") || pkg.contains("clockpackage")   // clock and alarms, whatever the phone brand
                 || pkg.equals("com.android.emergency")) return true;
+        if (Alarms.ringing(c) && pkg.contains("googlequicksearchbox")) return true;   // the voice recognizer of the alarm
         if (pkg.equals("com.discord")) return discord(c);
         if (pkg.equals("com.google.android.youtube")) return youtube(c);     // Shorts live inside it and can't be told apart
         if (pkg.equals("com.android.chrome")) return chrome(c);               // the Menologio: only if asked for

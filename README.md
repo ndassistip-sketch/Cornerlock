@@ -82,4 +82,6 @@ Each of those takes deliberate steps, which is the point.
 
 **Prayers at fixed times (Android).** While Always on is set, five prayers a day (07:00, 12:00, 16:00, 19:00, 22:30) send a notification and, once the phone is unlocked within 30 minutes of the time, start the same 5-minute full-screen state as the morning gate, with that prayer's text.
 
+**Rest mode and alarm (Android).** Rest pushes YouTube, Instagram, TikTok, Facebook, X, Reddit and Snapchat back to the home screen until 07:00; it starts after the night prayer or with a button. The optional alarm rings until the Jesus prayer is typed or said. Keep the phone's own alarm as well.
+
 **Focus mode (Android).** A button picks 1, 2, 4 or 8 hours. Until then every app except calls, WhatsApp, Kindle, Claude, ChatGPT, Gemini (Discord and Chrome optional) is sent back to the home screen. It can't be ended earlier. Needs the Accessibility service.

@@ -73,6 +73,7 @@ final class Gate {
     static boolean confirm(Context c) {
         if (!timerDone(c)) return false;
         prefs(c).edit().putLong("gate_confirmed", start(c)).apply();
+        if ("notte".equals(kind(c))) Rest.startUntilMorning(c);   // after the night prayer, rest mode until 07:00
         return true;
     }
 

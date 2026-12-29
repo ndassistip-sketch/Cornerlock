@@ -28,6 +28,18 @@ public class GateService extends AccessibilityService {
                 return;
             }
         }
+        if (Rest.active(this)) {
+            CharSequence rp = e.getPackageName();
+            if (rp != null && Rest.blocked(rp.toString())) {
+                performGlobalAction(GLOBAL_ACTION_HOME);
+                long now = System.currentTimeMillis();
+                if (now - lastFocusToast > 4000) {
+                    lastFocusToast = now;
+                    android.widget.Toast.makeText(this, "Riposo: a domani mattina.", android.widget.Toast.LENGTH_SHORT).show();
+                }
+                return;
+            }
+        }
         if (!Gate.active(this)) return;
         CharSequence pkg = e.getPackageName();
         if (Gate.allowed(pkg == null ? null : pkg.toString(), getPackageName())) return;
