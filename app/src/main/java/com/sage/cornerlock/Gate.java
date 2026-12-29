@@ -17,6 +17,8 @@ import android.provider.Settings;
 final class Gate {
     static final long IDLE_MS = 8L * 60 * 60 * 1000;
     static final long DURATION_MS = 5L * 60 * 1000;
+    /** After the 5 minutes the button "Ho pregato" must be pressed; if it never is, the state ends by itself after an hour. */
+    static final long MAX_MS = 60L * 60 * 1000;
 
     private static final String PREFS = "cornerlock";
     private static final String K_LAST = "gate_last_active";
@@ -59,7 +61,19 @@ final class Gate {
     static boolean active(Context c) {
         long s = start(c);
         long now = System.currentTimeMillis();
-        return Lock.alwaysOn(c) && s > 0 && now >= s && now - s < DURATION_MS;
+        return Lock.alwaysOn(c) && s > 0 && now >= s && now - s < MAX_MS && prefs(c).getLong("gate_confirmed", 0) != s;
+    }
+
+    /** The 5 minutes are over: the button can be pressed. */
+    static boolean timerDone(Context c) {
+        return System.currentTimeMillis() - start(c) >= DURATION_MS;
+    }
+
+    /** "Ho pregato": ends this gate. Only possible after the 5 minutes. */
+    static boolean confirm(Context c) {
+        if (!timerDone(c)) return false;
+        prefs(c).edit().putLong("gate_confirmed", start(c)).apply();
+        return true;
     }
 
     static long remainingMs(Context c) {

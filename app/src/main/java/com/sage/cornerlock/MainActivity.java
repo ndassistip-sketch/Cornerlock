@@ -156,7 +156,7 @@ public class MainActivity extends Activity {
         gateTestBtn.setText("Start the morning gate now (test, 5 minutes)");
         gateTestBtn.setOnClickListener(v -> new AlertDialog.Builder(this)
                 .setTitle("Start the gate now?")
-                .setMessage("It lasts 5 minutes and can't be closed before. Only WhatsApp, Chrome and calls stay usable.")
+                .setMessage("It lasts 5 minutes, then you press "Ho pregato" to close it. Only WhatsApp, Chrome and calls stay usable.")
                 .setNegativeButton("Cancel", null)
                 .setPositiveButton("Start", (dlg, which) -> Gate.startNow(this))
                 .show());

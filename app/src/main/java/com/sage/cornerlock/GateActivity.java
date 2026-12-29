@@ -33,12 +33,15 @@ public class GateActivity extends Activity {
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private TextView countdown;
+    private Button done;
 
     private final Runnable tick = new Runnable() {
         @Override public void run() {
             if (!Gate.active(GateActivity.this)) { finish(); return; }
             long s = Gate.remainingMs(GateActivity.this) / 1000;
             countdown.setText(String.format("%d:%02d", s / 60, s % 60));
+            done.setEnabled(s == 0);
+            done.setText(s == 0 ? "Ho pregato" : "Ho pregato (dopo il timer)");
             handler.postDelayed(this, 500);
         }
     };
@@ -70,6 +73,11 @@ public class GateActivity extends Activity {
         ScrollView sv = new ScrollView(this);
         sv.addView(prayer);
         root.addView(sv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        done = new Button(this);
+        done.setEnabled(false);
+        done.setOnClickListener(v -> { if (Gate.confirm(this)) finish(); });
+        root.addView(done);
 
         Button menologio = new Button(this);
         menologio.setText("Menologio");
