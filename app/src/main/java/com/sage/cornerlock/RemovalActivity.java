@@ -35,8 +35,8 @@ public class RemovalActivity extends Activity {
         root.addView(msg);
 
         if (!Removal.inWindow()) {
-            msg.setText("Corner Lock si pu\u00f2 togliere solo tra le " + Removal.FROM_HOUR + ":00 e le "
-                    + Removal.TO_HOUR + ":00, con il codice del giorno che l'app mostra in quell'ora.");
+            msg.setText("Corner Lock e le sue autorizzazioni si possono togliere o cambiare solo tra le " + Removal.FROM_HOUR
+                    + ":00 e le " + Removal.TO_HOUR + ":00, con il codice del giorno che l'app mostra in quell'ora.");
             Button ok = new Button(this);
             ok.setText("Chiudi");
             ok.setOnClickListener(v -> finish());

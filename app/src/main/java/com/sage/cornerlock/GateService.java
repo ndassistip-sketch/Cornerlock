@@ -16,8 +16,9 @@ public class GateService extends AccessibilityService {
     }
 
     /**
-     * While always-on is set: the system's uninstall confirmation, and the screen that switches off the device
-     * administrator (once it is active), are pushed back. Only window class names are looked at, never the content.
+     * While always-on is set: the system's uninstall confirmation, the screen that switches off the device
+     * administrator (once it is active), the "display over other apps" permission screens and the Accessibility
+     * settings (where this service could be switched off) are pushed back. Only window class names are looked at.
      */
     private boolean blockRemoval(AccessibilityEvent e) {
         CharSequence pkg = e.getPackageName(), cls = e.getClassName();
@@ -26,7 +27,9 @@ public class GateService extends AccessibilityService {
         boolean uninstall = p.contains("packageinstaller") && c.contains("Uninstall");
         boolean adminOff = p.equals("com.android.settings") && c.contains("DeviceAdmin") && Gate.adminActive(this);
         boolean clock = p.equals("com.android.settings") && c.contains("DateTime");   // the window depends on the clock
-        if (!uninstall && !adminOff && !clock) return false;
+        boolean overlay = p.equals("com.android.settings") && (c.contains("Overlay") || c.contains("SystemAlertWindow"));
+        boolean access = p.equals("com.android.settings") && c.contains("Accessibility");
+        if (!uninstall && !adminOff && !clock && !overlay && !access) return false;
         if (Removal.allowed(this)) return false;   // typed today's code, inside 08:00 to 09:00
         performGlobalAction(GLOBAL_ACTION_BACK);
         performGlobalAction(GLOBAL_ACTION_HOME);
