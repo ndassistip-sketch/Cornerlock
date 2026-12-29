@@ -11,7 +11,7 @@ import android.content.pm.ResolveInfo;
  */
 final class Focus {
     private static final String PREFS = "focus";
-    private static final String K_UNTIL = "until", K_DISCORD = "discord", K_CHROME = "chrome";
+    private static final String K_UNTIL = "until", K_DISCORD = "discord", K_CHROME = "chrome", K_YOUTUBE = "youtube";
 
     private Focus() { }
 
@@ -23,11 +23,12 @@ final class Focus {
     static boolean active(Context c) { return until(c) > System.currentTimeMillis(); }
     static boolean discord(Context c) { return prefs(c).getBoolean(K_DISCORD, false); }
     static boolean chrome(Context c) { return prefs(c).getBoolean(K_CHROME, false); }
+    static boolean youtube(Context c) { return prefs(c).getBoolean(K_YOUTUBE, false); }
 
     /** Starts, or lengthens: a running focus is never shortened. */
-    static void start(Context c, int hours, boolean discord, boolean chrome) {
+    static void start(Context c, int hours, boolean discord, boolean chrome, boolean youtube) {
         long end = System.currentTimeMillis() + hours * 3_600_000L;
-        prefs(c).edit().putLong(K_UNTIL, Math.max(end, until(c))).putBoolean(K_DISCORD, discord).putBoolean(K_CHROME, chrome).apply();
+        prefs(c).edit().putLong(K_UNTIL, Math.max(end, until(c))).putBoolean(K_DISCORD, discord).putBoolean(K_CHROME, chrome).putBoolean(K_YOUTUBE, youtube).apply();
     }
 
     private static String launcher(Context c) {
@@ -51,6 +52,7 @@ final class Focus {
                 || pkg.equals("com.anthropic.claude")
                 || pkg.equals("com.openai.chatgpt")
                 || pkg.equals("com.google.android.apps.bard")             // Gemini
+                || pkg.equals("com.google.android.apps.youtube.music")    // music only
                 || pkg.equals("com.android.systemui") || pkg.equals("android")
                 || pkg.equals("com.google.android.dialer") || pkg.equals("com.android.incallui")
                 || pkg.equals("com.android.server.telecom") || pkg.equals("com.google.android.apps.tachyon")
@@ -59,6 +61,7 @@ final class Focus {
                 || pkg.equals("com.google.android.permissioncontroller")
                 || pkg.equals("com.google.android.gms")) return true;
         if (pkg.equals("com.discord")) return discord(c);
+        if (pkg.equals("com.google.android.youtube")) return youtube(c);     // Shorts live inside it and can't be told apart
         if (pkg.equals("com.android.chrome")) return chrome(c);               // the Menologio: only if asked for
         String home = launcher(c);
         return home != null && pkg.equals(home);

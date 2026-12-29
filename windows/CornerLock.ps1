@@ -6,7 +6,7 @@
 # The images sit in the four corners of every screen, click-through,
 # and are relaunched every minute (also after a restart).
 
-param([switch]$Overlay, [switch]$Gate, [switch]$InstallSystem, [string]$From = '')
+param([switch]$Overlay, [switch]$Gate, [switch]$InstallSystem, [switch]$ShortsBlock, [string]$From = '')
 
 # Per-user state folder, or (after "protect every account") one shared folder for the whole PC.
 $UserDir = Join-Path $env:LOCALAPPDATA 'CornerLock'
@@ -881,6 +881,14 @@ function Register-Relaunch([bool]$forever) {
 
 # "Protect every account": one shared folder under ProgramData and tasks that start at the log-on of ANY account,
 # so a new Windows account does not get around the corners. Runs elevated (the app asks Windows for administrator rights).
+# Chrome and Edge refuse youtube.com/shorts for every account on the PC (browser policy, needs administrator rights).
+function Set-ShortsBlock {
+    foreach ($key in 'HKLM:\SOFTWARE\Policies\Google\Chrome\URLBlocklist', 'HKLM:\SOFTWARE\Policies\Microsoft\Edge\URLBlocklist') {
+        New-Item -Path $key -Force | Out-Null
+        New-ItemProperty -Path $key -Name '9101' -Value 'youtube.com/shorts' -PropertyType String -Force | Out-Null
+    }
+}
+
 function Install-System {
     New-Item -ItemType Directory -Force -Path $AppDir | Out-Null
     & icacls.exe $AppDir /grant '*S-1-5-32-545:(OI)(CI)M' | Out-Null   # every account can read and write the state
@@ -896,6 +904,12 @@ function Install-System {
     Register-Relaunch $true
     Register-Gate
     Protect-AppDir
+    try { Set-ShortsBlock } catch { }
+}
+
+if ($ShortsBlock) {
+    try { Set-ShortsBlock } catch { exit 2 }
+    exit 0
 }
 
 if ($InstallSystem) {
@@ -905,9 +919,9 @@ if ($InstallSystem) {
 }
 
 # Asks Windows for administrator rights and installs for every account. Returns the exit code, or -1 if refused.
-function Start-SystemInstall {
+function Start-SystemInstall([string]$mode = '-InstallSystem') {
     try {
-        $argList = '-NoProfile -ExecutionPolicy Bypass -File "{0}" -InstallSystem -From "{1}"' -f $PSCommandPath, $UserDir
+        $argList = '-NoProfile -ExecutionPolicy Bypass -File "{0}" {2} -From "{1}"' -f $PSCommandPath, $UserDir, $mode
         $p = Start-Process -FilePath 'powershell.exe' -ArgumentList $argList -Verb RunAs -Wait -PassThru -WindowStyle Hidden
         return $p.ExitCode
     } catch { return -1 }
@@ -1111,6 +1125,21 @@ if (-not $always) {
         })
         $form.Controls.Add($allBtn)
     }
+    $shortsBtn = New-Object System.Windows.Forms.Button
+    $shortsBtn.Text = 'Block YouTube Shorts in Chrome and Edge'
+    $shortsBtn.SetBounds(20, 415, 300, 48)
+    $shortsBtn.Add_Click({
+        $code = Start-SystemInstall '-ShortsBlock'
+        if ($code -eq 0) {
+            [System.Windows.Forms.MessageBox]::Show("Done. Close and reopen Chrome and Edge: youtube.com/shorts will no longer open, in any account.", 'Corner Lock') | Out-Null
+        } elseif ($code -eq -1) {
+            [System.Windows.Forms.MessageBox]::Show('Windows did not give the administrator rights, so nothing changed.', 'Corner Lock') | Out-Null
+        } else {
+            [System.Windows.Forms.MessageBox]::Show("It didn't work (code $code).", 'Corner Lock') | Out-Null
+        }
+    })
+    $form.Controls.Add($shortsBtn)
+    $form.ClientSize = New-Object System.Drawing.Size(340, 480)
 }
 
 $form.ShowDialog() | Out-Null

@@ -52,6 +52,7 @@ public class MainActivity extends Activity {
     private TextView focusInfo;
     private CheckBox focusDiscord;
     private CheckBox focusChrome;
+    private CheckBox focusYoutube;
     private TextView gateInfo;
     private Button gateBtn;
     private Button gateTestBtn;
@@ -191,6 +192,9 @@ public class MainActivity extends Activity {
         focusChrome = new CheckBox(this);
         focusChrome.setText("Keep Chrome open (for the Menologio)");
         focusBox.addView(focusChrome);
+        focusYoutube = new CheckBox(this);
+        focusYoutube.setText("Keep YouTube open (Shorts too, I can't separate them)");
+        focusBox.addView(focusYoutube);
         LinearLayout focusRow = new LinearLayout(this);
         focusRow.setOrientation(LinearLayout.HORIZONTAL);
         for (int h : new int[]{1, 2, 4, 8}) {
@@ -239,12 +243,13 @@ public class MainActivity extends Activity {
         String until = java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(new java.util.Date(end));
         boolean discord = focusDiscord.isChecked();
         boolean chrome = focusChrome.isChecked();
+        boolean youtube = focusYoutube.isChecked();
         new AlertDialog.Builder(this)
                 .setTitle("Focus until " + until + "?")
-                .setMessage("Only calls, WhatsApp, Kindle, Claude" + (discord ? ", Discord" : "") + (chrome ? ", Chrome" : "") + " stay open. "
+                .setMessage("Only calls, WhatsApp, Kindle, Claude" + (discord ? ", Discord" : "") + (chrome ? ", Chrome" : "") + (youtube ? ", YouTube" : "") + " stay open. "
                         + "Everything else goes back to the home screen. It can't be ended before " + until + ".")
                 .setNegativeButton("Cancel", null)
-                .setPositiveButton("Start", (dlg, w) -> { Focus.start(this, hours, discord, chrome); refresh(); })
+                .setPositiveButton("Start", (dlg, w) -> { Focus.start(this, hours, discord, chrome, youtube); refresh(); })
                 .show();
     }
 
@@ -275,7 +280,7 @@ public class MainActivity extends Activity {
         focusBox.setVisibility(gateOn ? View.VISIBLE : View.GONE);
         focusInfo.setText(Focus.active(this)
                 ? "Focus on until " + java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(new java.util.Date(Focus.until(this)))
-                : "Focus mode: shuts every app except calls, WhatsApp, Kindle, Claude, ChatGPT and Gemini. Pick how long.");
+                : "Focus mode: shuts every app except calls, WhatsApp, Kindle, Claude, ChatGPT, Gemini and YouTube Music. Pick how long.");
         if (!Focus.lastBlocked(this).isEmpty()) focusInfo.append("\nLast app sent back: " + Focus.lastBlocked(this));
         gateBtn.setVisibility(gateOn ? View.GONE : View.VISIBLE);
         boolean adminOn = Gate.adminActive(this);

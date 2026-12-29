@@ -148,3 +148,14 @@ jobs:
           & icacls.exe $sys /remove:d '*S-1-5-32-545' '*S-1-5-32-544' | Out-Null
           Remove-Item $sys, $from -Recurse -Force
           'OK'
+      - name: Block YouTube Shorts policy
+        shell: powershell
+        run: |
+          $p = Start-Process powershell.exe -Wait -PassThru -ArgumentList '-NoProfile','-ExecutionPolicy','Bypass','-File','windows\CornerLock.ps1','-ShortsBlock'
+          if ($p.ExitCode -ne 0) { throw "shorts exit code $($p.ExitCode)" }
+          foreach ($key in 'HKLM:\SOFTWARE\Policies\Google\Chrome\URLBlocklist','HKLM:\SOFTWARE\Policies\Microsoft\Edge\URLBlocklist') {
+            $v = (Get-ItemProperty -Path $key -Name '9101').'9101'
+            if ($v -ne 'youtube.com/shorts') { throw "$key has '$v'" }
+          }
+          Remove-Item 'HKLM:\SOFTWARE\Policies\Google\Chrome\URLBlocklist','HKLM:\SOFTWARE\Policies\Microsoft\Edge\URLBlocklist' -Force
+          'shorts policy OK'
