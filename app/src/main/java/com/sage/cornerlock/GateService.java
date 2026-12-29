@@ -19,8 +19,8 @@ public class GateService extends AccessibilityService {
 
     /**
      * While always-on is set: the system's uninstall confirmation, the screen that switches off the device
-     * administrator (once it is active), the "display over other apps" permission screens and the Accessibility
-     * settings (where this service could be switched off) are pushed back. Only window class names are looked at.
+     * administrator (once it is active), the "display over other apps" permission screens, the Accessibility
+     * settings (where this service could be switched off) and the multiple-users screen are pushed back. Only window class names are looked at.
      */
     private boolean blockRemoval(AccessibilityEvent e) {
         CharSequence pkg = e.getPackageName(), cls = e.getClassName();
@@ -41,7 +41,11 @@ public class GateService extends AccessibilityService {
                 || title.contains("display over other apps") || title.contains("appear on top") || title.contains("draw over")
                 || title.contains("sopra altre app") || title.contains("sovrapposizione"));
         boolean access = settings && (c.contains("Accessibility") || title.contains("accessibility") || title.contains("accessibilit"));
-        if (!uninstall && !adminOff && !clock && !overlay && !access) return false;
+        // Other users and the guest profile would not have Corner Lock: the screen that manages them is pushed back too.
+        boolean users = settings && (c.contains("UserSettings") || c.contains("UserDetail") || c.contains("MultiUser")
+                || title.contains("multiple users") || title.contains("utenti multipli") || title.contains("pi\u00f9 utenti")
+                || title.contains("add user") || title.contains("aggiungi utente") || title.contains("guest") || title.contains("ospite"));
+        if (!uninstall && !adminOff && !clock && !overlay && !access && !users) return false;
         if (Removal.allowed(this)) return false;   // typed today's code, inside 08:00 to 09:00
         performGlobalAction(GLOBAL_ACTION_BACK);
         performGlobalAction(GLOBAL_ACTION_HOME);
