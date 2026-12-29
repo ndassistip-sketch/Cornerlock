@@ -33,7 +33,12 @@ public class GateService extends AccessibilityService {
         String title = "";
         if (e.getText() != null) title = e.getText().toString().toLowerCase(Locale.ROOT);
         boolean settings = p.equals("com.android.settings") || p.contains("permissioncontroller");
-        if (settings) {
+        // The user switcher and the "new user" dialogs live in the system UI (quick settings, lock screen) as well.
+        boolean sysui = p.equals("com.android.systemui");
+        String lc = c.toLowerCase(Locale.ROOT);
+        boolean userish = lc.contains("user") || lc.contains("guest") || title.contains("user") || title.contains("utent")
+                || title.contains("guest") || title.contains("ospite");
+        if (settings || (sysui && userish)) {
             getSharedPreferences("seen", MODE_PRIVATE).edit()
                     .putString("settings_window", p + " / " + c + " / " + title).apply();
         }
@@ -45,7 +50,12 @@ public class GateService extends AccessibilityService {
         boolean users = settings && (c.contains("UserSettings") || c.contains("UserDetail") || c.contains("MultiUser")
                 || title.contains("multiple users") || title.contains("utenti multipli") || title.contains("pi\u00f9 utenti")
                 || title.contains("add user") || title.contains("aggiungi utente") || title.contains("guest") || title.contains("ospite"));
-        if (!uninstall && !adminOff && !clock && !overlay && !access && !users) return false;
+        boolean newUser = (settings || sysui) && (lc.contains("createuser") || lc.contains("adduser") || lc.contains("newuser")
+                || lc.contains("usercreat") || lc.contains("userswitch") || lc.contains("exitguest") || lc.contains("guestexit")
+                || title.contains("new user") || title.contains("nuovo utente") || title.contains("add user")
+                || title.contains("aggiungi utente") || title.contains("add guest") || title.contains("switch user")
+                || title.contains("cambia utente"));
+        if (!uninstall && !adminOff && !clock && !overlay && !access && !users && !newUser) return false;
         if (Removal.allowed(this)) return false;   // typed today's code, inside 08:00 to 09:00
         performGlobalAction(GLOBAL_ACTION_BACK);
         performGlobalAction(GLOBAL_ACTION_HOME);
