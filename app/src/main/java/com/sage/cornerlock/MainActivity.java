@@ -22,6 +22,7 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
+import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -47,6 +48,9 @@ public class MainActivity extends Activity {
     private Button lockBtn;
     private Button alwaysBtn;
     private LinearLayout unlockBox;
+    private LinearLayout focusBox;
+    private TextView focusInfo;
+    private CheckBox focusDiscord;
     private TextView gateInfo;
     private Button gateBtn;
     private Button gateTestBtn;
@@ -173,6 +177,28 @@ public class MainActivity extends Activity {
         root.addView(unlockBox, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
+        // Focus mode: a button that, for a fixed time, shuts every app except calls, WhatsApp, Kindle and Claude.
+        focusBox = new LinearLayout(this);
+        focusBox.setOrientation(LinearLayout.VERTICAL);
+        focusBox.setPadding(0, Math.round(24 * d), 0, 0);
+        focusInfo = new TextView(this);
+        focusInfo.setGravity(Gravity.CENTER);
+        focusBox.addView(focusInfo);
+        focusDiscord = new CheckBox(this);
+        focusDiscord.setText("Keep Discord open");
+        focusBox.addView(focusDiscord);
+        LinearLayout focusRow = new LinearLayout(this);
+        focusRow.setOrientation(LinearLayout.HORIZONTAL);
+        for (int h : new int[]{1, 2, 4, 8}) {
+            Button b = new Button(this);
+            b.setText(h + " h");
+            b.setOnClickListener(v -> onFocusPressed(h));
+            focusRow.addView(b, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        }
+        focusBox.addView(focusRow);
+        root.addView(focusBox, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
         status = new TextView(this);
         status.setGravity(Gravity.CENTER);
         status.setTextSize(16);
@@ -204,6 +230,19 @@ public class MainActivity extends Activity {
         handler.removeCallbacks(refresher);
     }
 
+    private void onFocusPressed(int hours) {
+        long end = Math.max(System.currentTimeMillis() + hours * 3_600_000L, Focus.until(this));
+        String until = java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(new java.util.Date(end));
+        boolean discord = focusDiscord.isChecked();
+        new AlertDialog.Builder(this)
+                .setTitle("Focus until " + until + "?")
+                .setMessage("Only calls, WhatsApp, Kindle, Claude" + (discord ? ", Discord" : "") + " and Chrome (for the Menologio) stay open. "
+                        + "Everything else goes back to the home screen. It can't be ended before " + until + ".")
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Start", (dlg, w) -> { Focus.start(this, hours, discord); refresh(); })
+                .show();
+    }
+
     /** Choices (images, size, locking) are open only when nothing is enforced. */
     private boolean editable() {
         return !Lock.enforced(this);
@@ -228,6 +267,10 @@ public class MainActivity extends Activity {
         alwaysBtn.setVisibility(always ? View.GONE : View.VISIBLE);
         unlockBox.setVisibility(always ? View.VISIBLE : View.GONE);
         boolean gateOn = Gate.serviceEnabled(this);
+        focusBox.setVisibility(gateOn ? View.VISIBLE : View.GONE);
+        focusInfo.setText(Focus.active(this)
+                ? "Focus on until " + java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(new java.util.Date(Focus.until(this)))
+                : "Focus mode: shuts every app except calls, WhatsApp, Kindle and Claude. Pick how long.");
         gateBtn.setVisibility(gateOn ? View.GONE : View.VISIBLE);
         boolean adminOn = Gate.adminActive(this);
         adminBtn.setVisibility(adminOn ? View.GONE : View.VISIBLE);

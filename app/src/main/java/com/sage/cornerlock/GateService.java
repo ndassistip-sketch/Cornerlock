@@ -8,9 +8,25 @@ import java.util.Locale;
 
 /** Brings the gate screen back whenever another app comes to the front during the gate. Reads nothing else. */
 public class GateService extends AccessibilityService {
+    private long lastFocusToast;
+
     @Override public void onAccessibilityEvent(AccessibilityEvent e) {
         if (e == null || e.getEventType() != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return;
         if (Lock.alwaysOn(this) && blockRemoval(e)) return;
+        if (Focus.active(this)) {
+            CharSequence fp = e.getPackageName();
+            if (fp != null && !Focus.allowed(this, fp.toString())) {
+                performGlobalAction(GLOBAL_ACTION_HOME);
+                long now = System.currentTimeMillis();
+                if (now - lastFocusToast > 4000) {
+                    lastFocusToast = now;
+                    String until = java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT)
+                            .format(new java.util.Date(Focus.until(this)));
+                    android.widget.Toast.makeText(this, "Modalit\u00e0 concentrazione fino alle " + until, android.widget.Toast.LENGTH_SHORT).show();
+                }
+                return;
+            }
+        }
         if (!Gate.active(this)) return;
         CharSequence pkg = e.getPackageName();
         if (Gate.allowed(pkg == null ? null : pkg.toString(), getPackageName())) return;
