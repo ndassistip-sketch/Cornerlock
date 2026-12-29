@@ -3,6 +3,8 @@ package com.sage.cornerlock;
 import android.accessibilityservice.AccessibilityService;
 import android.view.accessibility.AccessibilityEvent;
 import android.content.Intent;
+import android.content.SharedPreferences;
+import java.util.Locale;
 
 /** Brings the gate screen back whenever another app comes to the front during the gate. Reads nothing else. */
 public class GateService extends AccessibilityService {
@@ -27,8 +29,18 @@ public class GateService extends AccessibilityService {
         boolean uninstall = p.contains("packageinstaller") && c.contains("Uninstall");
         boolean adminOff = p.equals("com.android.settings") && c.contains("DeviceAdmin") && Gate.adminActive(this);
         boolean clock = p.equals("com.android.settings") && c.contains("DateTime");   // the window depends on the clock
-        boolean overlay = p.equals("com.android.settings") && (c.contains("Overlay") || c.contains("SystemAlertWindow"));
-        boolean access = p.equals("com.android.settings") && c.contains("Accessibility");
+        // Window titles too: class names differ from phone to phone, the title of the screen is more stable.
+        String title = "";
+        if (e.getText() != null) title = e.getText().toString().toLowerCase(Locale.ROOT);
+        boolean settings = p.equals("com.android.settings") || p.contains("permissioncontroller");
+        if (settings) {
+            getSharedPreferences("seen", MODE_PRIVATE).edit()
+                    .putString("settings_window", p + " / " + c + " / " + title).apply();
+        }
+        boolean overlay = settings && (c.contains("Overlay") || c.contains("SystemAlertWindow")
+                || title.contains("display over other apps") || title.contains("appear on top") || title.contains("draw over")
+                || title.contains("sopra altre app") || title.contains("sovrapposizione"));
+        boolean access = settings && (c.contains("Accessibility") || title.contains("accessibility") || title.contains("accessibilit"));
         if (!uninstall && !adminOff && !clock && !overlay && !access) return false;
         if (Removal.allowed(this)) return false;   // typed today's code, inside 08:00 to 09:00
         performGlobalAction(GLOBAL_ACTION_BACK);
