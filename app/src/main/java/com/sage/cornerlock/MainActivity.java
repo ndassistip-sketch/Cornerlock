@@ -51,6 +51,7 @@ public class MainActivity extends Activity {
     private LinearLayout focusBox;
     private TextView focusInfo;
     private CheckBox focusDiscord;
+    private CheckBox focusChrome;
     private TextView gateInfo;
     private Button gateBtn;
     private Button gateTestBtn;
@@ -187,6 +188,9 @@ public class MainActivity extends Activity {
         focusDiscord = new CheckBox(this);
         focusDiscord.setText("Keep Discord open");
         focusBox.addView(focusDiscord);
+        focusChrome = new CheckBox(this);
+        focusChrome.setText("Keep Chrome open (for the Menologio)");
+        focusBox.addView(focusChrome);
         LinearLayout focusRow = new LinearLayout(this);
         focusRow.setOrientation(LinearLayout.HORIZONTAL);
         for (int h : new int[]{1, 2, 4, 8}) {
@@ -234,12 +238,13 @@ public class MainActivity extends Activity {
         long end = Math.max(System.currentTimeMillis() + hours * 3_600_000L, Focus.until(this));
         String until = java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(new java.util.Date(end));
         boolean discord = focusDiscord.isChecked();
+        boolean chrome = focusChrome.isChecked();
         new AlertDialog.Builder(this)
                 .setTitle("Focus until " + until + "?")
-                .setMessage("Only calls, WhatsApp, Kindle, Claude" + (discord ? ", Discord" : "") + " and Chrome (for the Menologio) stay open. "
+                .setMessage("Only calls, WhatsApp, Kindle, Claude" + (discord ? ", Discord" : "") + (chrome ? ", Chrome" : "") + " stay open. "
                         + "Everything else goes back to the home screen. It can't be ended before " + until + ".")
                 .setNegativeButton("Cancel", null)
-                .setPositiveButton("Start", (dlg, w) -> { Focus.start(this, hours, discord); refresh(); })
+                .setPositiveButton("Start", (dlg, w) -> { Focus.start(this, hours, discord, chrome); refresh(); })
                 .show();
     }
 

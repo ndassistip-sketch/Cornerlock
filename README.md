@@ -80,4 +80,4 @@ Each of those takes deliberate steps, which is the point.
 
 **Every account on the PC (Windows).** In the Always-on window, "Protect every account on this PC" asks Windows for administrator rights once. It moves the state to a shared folder and starts the corners at the log-on of any account, new ones included. A restart applies it fully.
 
-**Focus mode (Android).** A button picks 1, 2, 4 or 8 hours. Until then every app except calls, WhatsApp, Kindle, Claude (Discord optional) and Chrome for the Menologio is sent back to the home screen. It can't be ended earlier. Needs the Accessibility service.
+**Focus mode (Android).** A button picks 1, 2, 4 or 8 hours. Until then every app except calls, WhatsApp, Kindle, Claude (Discord and Chrome optional) is sent back to the home screen. It can't be ended earlier. Needs the Accessibility service.
