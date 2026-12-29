@@ -21,6 +21,7 @@ final class Gate {
     private static final String PREFS = "cornerlock";
     private static final String K_LAST = "gate_last_active";
     private static final String K_START = "gate_start";
+    private static final String K_KIND = "gate_kind";   // "morning" or the id of a Prayers slot
 
     private Gate() {}
 
@@ -41,9 +42,17 @@ final class Gate {
 
     /** Starts the ten minutes right now (the self-test button in the app). */
     static void startNow(Context c) {
-        prefs(c).edit().putLong(K_START, System.currentTimeMillis()).apply();
+        prefs(c).edit().putLong(K_START, System.currentTimeMillis()).putString(K_KIND, "morning").apply();
         show(c);
     }
+
+    /** A prayer at its time: the same 5 minutes, with that prayer's text. */
+    static void startPrayer(Context c, String slotId) {
+        prefs(c).edit().putLong(K_START, System.currentTimeMillis()).putString(K_KIND, slotId).apply();
+        show(c);
+    }
+
+    static String kind(Context c) { return prefs(c).getString(K_KIND, "morning"); }
 
     static long start(Context c) { return prefs(c).getLong(K_START, 0); }
 
@@ -82,10 +91,11 @@ final class Gate {
         long now = System.currentTimeMillis();
         boolean on = inUse(c);
         if (last > 0 && on && now - last >= IDLE_MS && !active(c)) {
-            prefs(c).edit().putLong(K_START, now).apply();
+            prefs(c).edit().putLong(K_START, now).putString(K_KIND, "morning").apply();
             show(c);
         }
         if (on) touch(c);
+        Prayers.check(c);
     }
 
     static void show(Context c) {

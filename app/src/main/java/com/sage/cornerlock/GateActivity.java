@@ -57,13 +57,15 @@ public class GateActivity extends Activity {
         root.setBackgroundColor(Color.rgb(24, 20, 16));
         root.setPadding(pad, pad * 2, pad, pad);
 
-        TextView title = text("Prima di tutto la preghiera", 26, true);
+        Prayers.Slot slot = "morning".equals(Gate.kind(this)) ? null : Prayers.byId(Gate.kind(this));
+        TextView title = text(slot == null ? "Prima di tutto la preghiera" : slot.title, 26, true);
         root.addView(title);
 
         countdown = text("5:00", 48, true);
         root.addView(countdown);
 
-        TextView prayer = text(PRAYER + todaysReadings(), 18, false);
+        TextView prayer = text(slot == null ? PRAYER + todaysReadings()
+                : slot.text + (slot.readings ? todaysReadings() : ""), 18, false);
         prayer.setGravity(Gravity.START);
         ScrollView sv = new ScrollView(this);
         sv.addView(prayer);
@@ -81,7 +83,7 @@ public class GateActivity extends Activity {
 
         setContentView(root);
         hideBars();
-        if (Gate.takeAutoOpen(this)) openMenologio();   // once per gate; Chrome is allowed during the gate
+        if (slot == null && Gate.takeAutoOpen(this)) openMenologio();   // once per gate; Chrome is allowed during the gate
     }
 
     /** Apostolo and Vangelo of today (Julian calendar, as in the Menologio), from the bundled readings.json. */

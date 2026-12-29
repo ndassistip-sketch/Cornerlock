@@ -48,6 +48,7 @@ public class OverlayService extends Service {
         @Override public void run() {
             Context c = OverlayService.this;
             Gate.markActive(c);
+            Prayers.check(c);
             if (!Lock.enforced(c)) {
                 finish();
                 return;
