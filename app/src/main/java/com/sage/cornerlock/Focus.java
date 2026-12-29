@@ -40,12 +40,17 @@ final class Focus {
         }
     }
 
+    static String lastBlocked(Context c) { return prefs(c).getString("last_blocked", ""); }
+    static void blocked(Context c, String pkg) { prefs(c).edit().putString("last_blocked", pkg).apply(); }
+
     static boolean allowed(Context c, String pkg) {
         if (pkg == null) return true;
         if (pkg.equals(c.getPackageName())
                 || pkg.equals("com.whatsapp") || pkg.equals("com.whatsapp.w4b")
                 || pkg.equals("com.amazon.kindle")
                 || pkg.equals("com.anthropic.claude")
+                || pkg.equals("com.openai.chatgpt")
+                || pkg.equals("com.google.android.apps.bard")             // Gemini
                 || pkg.equals("com.android.systemui") || pkg.equals("android")
                 || pkg.equals("com.google.android.dialer") || pkg.equals("com.android.incallui")
                 || pkg.equals("com.android.server.telecom") || pkg.equals("com.google.android.apps.tachyon")

@@ -275,7 +275,8 @@ public class MainActivity extends Activity {
         focusBox.setVisibility(gateOn ? View.VISIBLE : View.GONE);
         focusInfo.setText(Focus.active(this)
                 ? "Focus on until " + java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(new java.util.Date(Focus.until(this)))
-                : "Focus mode: shuts every app except calls, WhatsApp, Kindle and Claude. Pick how long.");
+                : "Focus mode: shuts every app except calls, WhatsApp, Kindle, Claude, ChatGPT and Gemini. Pick how long.");
+        if (!Focus.lastBlocked(this).isEmpty()) focusInfo.append("\nLast app sent back: " + Focus.lastBlocked(this));
         gateBtn.setVisibility(gateOn ? View.GONE : View.VISIBLE);
         boolean adminOn = Gate.adminActive(this);
         adminBtn.setVisibility(adminOn ? View.GONE : View.VISIBLE);

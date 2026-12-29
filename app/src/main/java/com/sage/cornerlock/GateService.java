@@ -17,6 +17,7 @@ public class GateService extends AccessibilityService {
             CharSequence fp = e.getPackageName();
             if (fp != null && !Focus.allowed(this, fp.toString())) {
                 performGlobalAction(GLOBAL_ACTION_HOME);
+                Focus.blocked(this, fp.toString());
                 long now = System.currentTimeMillis();
                 if (now - lastFocusToast > 4000) {
                     lastFocusToast = now;
