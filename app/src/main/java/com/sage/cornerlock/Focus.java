@@ -59,7 +59,9 @@ final class Focus {
                 || pkg.equals("com.google.android.contacts") || pkg.equals("com.android.contacts")
                 || pkg.contains("inputmethod") || pkg.contains("keyboard")   // keyboards
                 || pkg.equals("com.google.android.permissioncontroller")
-                || pkg.equals("com.google.android.gms")) return true;
+                || pkg.equals("com.google.android.gms")
+                || pkg.contains("deskclock") || pkg.contains("clockpackage")   // clock and alarms, whatever the phone brand
+                || pkg.equals("com.android.emergency")) return true;
         if (pkg.equals("com.discord")) return discord(c);
         if (pkg.equals("com.google.android.youtube")) return youtube(c);     // Shorts live inside it and can't be told apart
         if (pkg.equals("com.android.chrome")) return chrome(c);               // the Menologio: only if asked for
