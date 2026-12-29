@@ -38,6 +38,7 @@ public class AlarmActivity extends Activity {
         root.addView(text("Sveglia", 30, true));
         root.addView(text("Per spegnerla scrivi o di' queste parole:", 16, false));
         root.addView(text(Alarms.PHRASE, 22, true));
+        root.addView(text("oppure, pi\u00f9 breve:\n" + Alarms.SHORT, 18, false));
 
         EditText input = new EditText(this);
         input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE);

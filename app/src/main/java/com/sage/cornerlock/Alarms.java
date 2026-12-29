@@ -16,6 +16,8 @@ import java.util.Locale;
  */
 final class Alarms {
     static final String PHRASE = "Signore Ges\u00f9 Cristo, Figlio di Dio, abbi piet\u00e0 di me peccatore.";
+    /** The short form is enough too: quicker to type half asleep, still the prayer. */
+    static final String SHORT = "Signore Ges\u00f9 Cristo, abbi piet\u00e0 di me.";
     private static final String PREFS = "alarm";
 
     private Alarms() { }
@@ -93,13 +95,19 @@ final class Alarms {
 
     /** Typed: accents, capitals and punctuation do not matter; two wrong letters are forgiven. */
     static boolean typedOk(String typed) {
-        return typed != null && distance(letters(typed), letters(PHRASE)) <= 2;
+        if (typed == null) return false;
+        String t = letters(typed);
+        return distance(t, letters(PHRASE)) <= 2 || distance(t, letters(SHORT)) <= 1;
     }
 
     /** Said: speech recognition is imperfect, so a few words off (about 15 percent of the letters) are forgiven. */
     static boolean saidOk(String said) {
         if (said == null) return false;
-        String target = letters(PHRASE);
-        return distance(letters(said), target) <= Math.round(target.length() * 0.15f);
+        String t = letters(said);
+        for (String p : new String[]{PHRASE, SHORT}) {
+            String target = letters(p);
+            if (distance(t, target) <= Math.round(target.length() * 0.15f)) return true;
+        }
+        return false;
     }
 }
