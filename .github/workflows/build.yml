@@ -148,14 +148,19 @@ jobs:
           & icacls.exe $sys /remove:d '*S-1-5-32-545' '*S-1-5-32-544' | Out-Null
           Remove-Item $sys, $from -Recurse -Force
           'OK'
-      - name: Block YouTube Shorts policy
+      - name: Block YouTube and distractions policy
         shell: powershell
         run: |
           $p = Start-Process powershell.exe -Wait -PassThru -ArgumentList '-NoProfile','-ExecutionPolicy','Bypass','-File','windows\CornerLock.ps1','-ShortsBlock'
           if ($p.ExitCode -ne 0) { throw "shorts exit code $($p.ExitCode)" }
-          foreach ($key in 'HKLM:\SOFTWARE\Policies\Google\Chrome\URLBlocklist','HKLM:\SOFTWARE\Policies\Microsoft\Edge\URLBlocklist') {
+          foreach ($b in 'Google\Chrome','Microsoft\Edge') {
+            $key = "HKLM:\SOFTWARE\Policies\$b\URLBlocklist"
             $v = (Get-ItemProperty -Path $key -Name '9101').'9101'
             if ($v -ne 'youtube.com/shorts') { throw "$key has '$v'" }
+            $v2 = (Get-ItemProperty -Path $key -Name '9102').'9102'
+            if ($v2 -ne 'youtube.com') { throw "$key 9102 has '$v2'" }
+            $a = (Get-ItemProperty -Path "HKLM:\SOFTWARE\Policies\$b\URLAllowlist" -Name '9201').'9201'
+            if ($a -ne 'music.youtube.com') { throw "$b allow has '$a'" }
+            Remove-Item "HKLM:\SOFTWARE\Policies\$b\URLBlocklist","HKLM:\SOFTWARE\Policies\$b\URLAllowlist" -Force
           }
-          Remove-Item 'HKLM:\SOFTWARE\Policies\Google\Chrome\URLBlocklist','HKLM:\SOFTWARE\Policies\Microsoft\Edge\URLBlocklist' -Force
           'shorts policy OK'

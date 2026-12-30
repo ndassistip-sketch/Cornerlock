@@ -881,11 +881,22 @@ function Register-Relaunch([bool]$forever) {
 
 # "Protect every account": one shared folder under ProgramData and tasks that start at the log-on of ANY account,
 # so a new Windows account does not get around the corners. Runs elevated (the app asks Windows for administrator rights).
-# Chrome and Edge refuse youtube.com/shorts for every account on the PC (browser policy, needs administrator rights).
+# Chrome and Edge refuse YouTube (Shorts first, then the whole site, except YouTube Music), TikTok, Facebook, Reddit,
+# X, Snapchat and Instagram Reels for every account on the PC (browser policy, needs administrator rights).
 function Set-ShortsBlock {
-    foreach ($key in 'HKLM:\SOFTWARE\Policies\Google\Chrome\URLBlocklist', 'HKLM:\SOFTWARE\Policies\Microsoft\Edge\URLBlocklist') {
-        New-Item -Path $key -Force | Out-Null
-        New-ItemProperty -Path $key -Name '9101' -Value 'youtube.com/shorts' -PropertyType String -Force | Out-Null
+    $blocked = 'youtube.com/shorts', 'youtube.com', 'youtu.be', 'tiktok.com', 'facebook.com', 'reddit.com',
+               'x.com', 'twitter.com', 'snapchat.com', 'instagram.com/reels'
+    foreach ($browser in 'Google\Chrome', 'Microsoft\Edge') {
+        $block = "HKLM:\SOFTWARE\Policies\$browser\URLBlocklist"
+        $allow = "HKLM:\SOFTWARE\Policies\$browser\URLAllowlist"
+        New-Item -Path $block -Force | Out-Null
+        New-Item -Path $allow -Force | Out-Null
+        $n = 9101
+        foreach ($u in $blocked) {
+            New-ItemProperty -Path $block -Name "$n" -Value $u -PropertyType String -Force | Out-Null
+            $n++
+        }
+        New-ItemProperty -Path $allow -Name '9201' -Value 'music.youtube.com' -PropertyType String -Force | Out-Null
     }
 }
 
@@ -1126,12 +1137,12 @@ if (-not $always) {
         $form.Controls.Add($allBtn)
     }
     $shortsBtn = New-Object System.Windows.Forms.Button
-    $shortsBtn.Text = 'Block YouTube Shorts in Chrome and Edge'
+    $shortsBtn.Text = 'Block YouTube and distractions in Chrome and Edge'
     $shortsBtn.SetBounds(20, 415, 300, 48)
     $shortsBtn.Add_Click({
         $code = Start-SystemInstall '-ShortsBlock'
         if ($code -eq 0) {
-            [System.Windows.Forms.MessageBox]::Show("Done. Close and reopen Chrome and Edge: youtube.com/shorts will no longer open, in any account.", 'Corner Lock') | Out-Null
+            [System.Windows.Forms.MessageBox]::Show("Done. Close and reopen Chrome and Edge: YouTube (except YouTube Music), TikTok, Facebook, Reddit, X, Snapchat and Instagram Reels will no longer open, in any account.", 'Corner Lock') | Out-Null
         } elseif ($code -eq -1) {
             [System.Windows.Forms.MessageBox]::Show('Windows did not give the administrator rights, so nothing changed.', 'Corner Lock') | Out-Null
         } else {
