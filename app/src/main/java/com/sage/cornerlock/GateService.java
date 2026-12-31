@@ -11,8 +11,12 @@ public class GateService extends AccessibilityService {
     private long lastFocusToast;
 
     @Override public void onAccessibilityEvent(AccessibilityEvent e) {
-        if (e == null || e.getEventType() != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return;
-        if (Lock.alwaysOn(this) && blockRemoval(e)) return;
+        if (e == null) return;
+        int type = e.getEventType();
+        boolean state = type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED;
+        // Content changes (only the package name, never the content) let a window time limit end an app already open.
+        if (!state && type != AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED) return;
+        if (state && Lock.alwaysOn(this) && blockRemoval(e)) return;
         if (Focus.active(this)) {
             CharSequence fp = e.getPackageName();
             if (fp != null && !Focus.allowed(this, fp.toString())) {
@@ -50,6 +54,7 @@ public class GateService extends AccessibilityService {
                 return;
             }
         }
+        if (!state) return;
         if (!Gate.active(this)) return;
         CharSequence pkg = e.getPackageName();
         if (Gate.allowed(pkg == null ? null : pkg.toString(), getPackageName())) return;

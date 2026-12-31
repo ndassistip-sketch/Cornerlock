@@ -28,21 +28,26 @@ final class Fixed {
         "com.google.android.gm", "com.microsoft.office.outlook", "com.samsung.android.email.provider",
         "ch.protonmail.android", "com.fsck.k9", "com.yahoo.mobile.client.android.mail", "me.bluemail.mail"
     };
-    /** Mail windows, as {fromHour, toHour}: 12:00-13:00 and 18:00-19:00. */
-    private static final int[][] MAIL_WINDOWS = {{12, 13}, {18, 19}};
+    private static final String[] INSTAGRAM = {"com.instagram.android", "com.instagram.lite"};
+    /** Windows as {from, to} in minutes since midnight. Mail: 12:00-13:00 and 18:00-19:00. */
+    private static final int[][] MAIL_WINDOWS = {{12 * 60, 13 * 60}, {18 * 60, 19 * 60}};
+    /** Instagram: 15:30-16:00 and 23:00-23:30. */
+    private static final int[][] INSTAGRAM_WINDOWS = {{15 * 60 + 30, 16 * 60}, {23 * 60, 23 * 60 + 30}};
 
     private Fixed() { }
 
-    static boolean mailOpenNow() {
-        int h = Calendar.getInstance().get(Calendar.HOUR_OF_DAY);
-        for (int[] w : MAIL_WINDOWS) if (h >= w[0] && h < w[1]) return true;
+    private static boolean inWindow(int[][] windows) {
+        Calendar now = Calendar.getInstance();
+        int m = now.get(Calendar.HOUR_OF_DAY) * 60 + now.get(Calendar.MINUTE);
+        for (int[] w : windows) if (m >= w[0] && m < w[1]) return true;
         return false;
     }
 
     static boolean blocked(Context c, String pkg) {
         if (pkg == null || !Lock.alwaysOn(c) || Removal.allowed(c)) return false;
         for (String a : APPS) if (pkg.equals(a)) return true;
-        for (String m : MAIL) if (pkg.equals(m)) return !mailOpenNow();
+        for (String m : MAIL) if (pkg.equals(m)) return !inWindow(MAIL_WINDOWS);
+        for (String i : INSTAGRAM) if (pkg.equals(i)) return !inWindow(INSTAGRAM_WINDOWS);
         return false;
     }
 
@@ -56,6 +61,6 @@ final class Fixed {
     }
 
     static String summary() {
-        return "Fixed list on: Reddit, YouTube, TikTok, Facebook, X, Snapchat and other browsers. Mail only 12-13 and 18-19.";
+        return "Fixed list on: Reddit, YouTube, TikTok, Facebook, X, Snapchat and other browsers. Mail only 12-13 and 18-19. Instagram only 15:30-16:00 and 23:00-23:30.";
     }
 }

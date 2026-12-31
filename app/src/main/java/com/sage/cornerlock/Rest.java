@@ -12,7 +12,7 @@ import java.util.Calendar;
 final class Rest {
     private static final String PREFS = "rest";
     private static final String[] BLOCKED = {
-        "com.google.android.youtube", "com.instagram.android", "com.zhiliaoapp.musically", "com.ss.android.ugc.trill",
+        "com.google.android.youtube", "com.zhiliaoapp.musically", "com.ss.android.ugc.trill",
         "com.facebook.katana", "com.twitter.android", "com.reddit.frontpage", "com.snapchat.android"
     };
 
