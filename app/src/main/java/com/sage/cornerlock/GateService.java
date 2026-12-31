@@ -33,6 +33,7 @@ public class GateService extends AccessibilityService {
             }
         }
         CharSequence fixedPkg = e.getPackageName();
+        if (fixedPkg != null && Lock.alwaysOn(this) && !Fixed.blocked(this, fixedPkg.toString())) Fixed.noteUse(this, fixedPkg.toString());
         if (fixedPkg != null && Fixed.blocked(this, fixedPkg.toString())) {
             performGlobalAction(GLOBAL_ACTION_HOME);
             long nowF = System.currentTimeMillis();

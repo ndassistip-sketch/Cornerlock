@@ -31,8 +31,10 @@ final class Fixed {
     private static final String[] INSTAGRAM = {"com.instagram.android", "com.instagram.lite"};
     /** Windows as {from, to} in minutes since midnight. Mail: 12:00-13:00 and 18:00-19:00. */
     private static final int[][] MAIL_WINDOWS = {{12 * 60, 13 * 60}, {18 * 60, 19 * 60}};
-    /** Instagram: 09:00-09:30 and 15:30-16:00. */
-    private static final int[][] INSTAGRAM_WINDOWS = {{9 * 60, 9 * 60 + 30}, {15 * 60 + 30, 16 * 60}};
+    /** Instagram: one hour a day in total, and only between 07:00 and 22:30 (never at night). */
+    private static final long INSTAGRAM_BUDGET_MS = 60L * 60 * 1000;
+    private static final int[][] INSTAGRAM_HOURS = {{7 * 60, 22 * 60 + 30}};
+    private static final String PREFS = "fixed";
 
     private Fixed() { }
 
@@ -47,8 +49,39 @@ final class Fixed {
         if (pkg == null || !Lock.alwaysOn(c) || Removal.allowed(c)) return false;
         for (String a : APPS) if (pkg.equals(a)) return true;
         for (String m : MAIL) if (pkg.equals(m)) return !inWindow(MAIL_WINDOWS);
-        for (String i : INSTAGRAM) if (pkg.equals(i)) return !inWindow(INSTAGRAM_WINDOWS);
+        for (String i : INSTAGRAM) if (pkg.equals(i)) return !inWindow(INSTAGRAM_HOURS) || usedMs(c) >= INSTAGRAM_BUDGET_MS;
         return false;
+    }
+
+    private static boolean isInstagram(String pkg) {
+        for (String i : INSTAGRAM) if (i.equals(pkg)) return true;
+        return false;
+    }
+
+    private static android.content.SharedPreferences prefs(Context c) {
+        return c.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+    }
+
+    /** Instagram time used today, in milliseconds. */
+    static long usedMs(Context c) {
+        String today = java.time.LocalDate.now().toString();
+        return today.equals(prefs(c).getString("ig_day", "")) ? prefs(c).getLong("ig_used", 0) : 0;
+    }
+
+    /**
+     * Counts the time Instagram is on screen, from the accessibility events (only the package name is seen).
+     * Events close together count as continuous use; it is an estimate, a still screen is counted a little short.
+     */
+    static void noteUse(Context c, String pkg) {
+        if (!isInstagram(pkg)) return;
+        long now = System.currentTimeMillis();
+        String today = java.time.LocalDate.now().toString();
+        android.content.SharedPreferences p = prefs(c);
+        long used = today.equals(p.getString("ig_day", "")) ? p.getLong("ig_used", 0) : 0;
+        long last = p.getLong("ig_last", 0);
+        long gap = now - last;
+        used += (gap > 0 && gap <= 5000) ? gap : 500;
+        p.edit().putString("ig_day", today).putLong("ig_used", used).putLong("ig_last", now).apply();
     }
 
     /** True when a private DNS hostname is already set: from then on its settings screen is locked. */
@@ -60,7 +93,9 @@ final class Fixed {
         }
     }
 
-    static String summary() {
-        return "Fixed list on: Reddit, YouTube, TikTok, Facebook, X, Snapchat and other browsers. Mail only 12-13 and 18-19. Instagram only 09:00-09:30 and 15:30-16:00.";
+    static String summary(Context c) {
+        long min = usedMs(c) / 60000;
+        return "Fixed list on: Reddit, YouTube, TikTok, Facebook, X, Snapchat and other browsers. Mail only 12-13 and 18-19. "
+                + "Instagram: 1 hour a day, 07:00-22:30 (today " + min + " of 60 min).";
     }
 }
