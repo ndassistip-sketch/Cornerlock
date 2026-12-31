@@ -31,8 +31,8 @@ final class Fixed {
     private static final String[] INSTAGRAM = {"com.instagram.android", "com.instagram.lite"};
     /** Windows as {from, to} in minutes since midnight. Mail: 12:00-13:00 and 18:00-19:00. */
     private static final int[][] MAIL_WINDOWS = {{12 * 60, 13 * 60}, {18 * 60, 19 * 60}};
-    /** Instagram: 15:30-16:00 and 23:00-23:30. */
-    private static final int[][] INSTAGRAM_WINDOWS = {{15 * 60 + 30, 16 * 60}, {23 * 60, 23 * 60 + 30}};
+    /** Instagram: 09:00-09:30 and 15:30-16:00. */
+    private static final int[][] INSTAGRAM_WINDOWS = {{9 * 60, 9 * 60 + 30}, {15 * 60 + 30, 16 * 60}};
 
     private Fixed() { }
 
@@ -61,6 +61,6 @@ final class Fixed {
     }
 
     static String summary() {
-        return "Fixed list on: Reddit, YouTube, TikTok, Facebook, X, Snapchat and other browsers. Mail only 12-13 and 18-19. Instagram only 15:30-16:00 and 23:00-23:30.";
+        return "Fixed list on: Reddit, YouTube, TikTok, Facebook, X, Snapchat and other browsers. Mail only 12-13 and 18-19. Instagram only 09:00-09:30 and 15:30-16:00.";
     }
 }
