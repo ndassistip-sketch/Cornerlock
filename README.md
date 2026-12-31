@@ -84,6 +84,6 @@ Each of those takes deliberate steps, which is the point.
 
 **Rest mode and alarm (Android).** Rest pushes YouTube, Instagram, TikTok, Facebook, X, Reddit and Snapchat back to the home screen until 07:00; it starts after the night prayer or with a button. The optional alarm rings until the Jesus prayer is typed or said. Keep the phone's own alarm as well.
 
-**Fixed list (Android).** While Always on is set, Instagram, Reddit, YouTube, TikTok, Facebook, X, Snapchat, other social apps and browsers other than Chrome are always sent back to the home screen, and mail apps open only 12:00-13:00 and 18:00-19:00. It lifts only in the 08:00-09:00 window with the day's code. Once a private DNS is set, its settings screen is locked too.
+**Fixed list (Android).** While Always on is set, Reddit, YouTube, TikTok, Facebook, X, Snapchat, other social apps and browsers other than Chrome are always sent back to the home screen, and mail apps open only 12:00-13:00 and 18:00-19:00. It lifts only in the 08:00-09:00 window with the day's code. Once a private DNS is set, its settings screen is locked too.
 
 **Focus mode (Android).** A button picks 1, 2, 4 or 8 hours. Until then every app except calls, WhatsApp, Kindle, Claude, ChatGPT, Gemini (Discord and Chrome optional) is sent back to the home screen. It can't be ended earlier. Needs the Accessibility service.
