@@ -82,7 +82,7 @@ Each of those takes deliberate steps, which is the point.
 
 **Prayers at fixed times (Android).** While Always on is set, five prayers a day (07:00, 12:00, 16:00, 19:00, 22:30) send a notification and, once the phone is unlocked within 30 minutes of the time, start the same 5-minute full-screen state as the morning gate, with that prayer's text.
 
-**Rest mode and alarm (Android).** Rest pushes YouTube, Instagram, TikTok, Facebook, X, Reddit and Snapchat back to the home screen until 07:00; it starts after the night prayer or with a button. The optional alarm rings until the Jesus prayer is typed or said. Keep the phone's own alarm as well.
+**Rest mode and alarm (Android).** Rest pushes Chrome, YouTube, Instagram, TikTok, Facebook, X, Reddit and Snapchat back to the home screen until 07:00; it starts after the night prayer or with a button. The optional alarm rings until the Jesus prayer is typed or said. Keep the phone's own alarm as well.
 
 **Fixed list (Android).** While Always on is set, Reddit, YouTube, TikTok, Facebook, X, Snapchat, other social apps and browsers other than Chrome are always sent back to the home screen, and mail apps open only 12:00-13:00 and 18:00-19:00, and Instagram only 09:00-09:30 and 15:30-16:00. It lifts only in the 08:00-09:00 window with the day's code. Once a private DNS is set, its settings screen is locked too.
 
