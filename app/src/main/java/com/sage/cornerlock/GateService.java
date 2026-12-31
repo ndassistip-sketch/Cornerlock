@@ -82,9 +82,10 @@ public class GateService extends AccessibilityService {
         String lc = c.toLowerCase(Locale.ROOT);
         boolean userish = lc.contains("user") || lc.contains("guest") || title.contains("user") || title.contains("utent")
                 || title.contains("guest") || title.contains("ospite");
-        if (settings || (sysui && userish)) {
+        // Only the Settings screens are noted (for tuning the blocks), never the system UI, whose text can hold notifications.
+        if (settings) {
             getSharedPreferences("seen", MODE_PRIVATE).edit()
-                    .putString("settings_window", p + " / " + c + " / " + title).apply();
+                    .putString("settings_window", p + " / " + c + " / " + (title.length() > 60 ? title.substring(0, 60) : title)).apply();
         }
         boolean overlay = settings && (c.contains("Overlay") || c.contains("SystemAlertWindow")
                 || title.contains("display over other apps") || title.contains("appear on top") || title.contains("draw over")
