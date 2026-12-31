@@ -340,7 +340,7 @@ public class MainActivity extends Activity {
                 ? "Morning gate is on."
                 : gateOn ? "Morning gate ready: after 8 hours unused, the first unlock starts 5 minutes of prayer and the day's readings (a lit screen alone does not count)."
                          : "Morning gate: starts after 8 hours unused. For other apps to be pushed back, turn on \"Corner Lock morning gate\" in Accessibility.")
-                + "\nPrayers: " + Prayers.summary() + ".\nLast use recorded: " + usedAgo + "."
+                + "\nPrayers: " + Prayers.summary() + ".\n" + Fixed.summary() + "\nLast use recorded: " + usedAgo + "."
                 + (getSharedPreferences("seen", MODE_PRIVATE).getString("settings_window", "").isEmpty() ? ""
                    : "\nLast Settings window seen: " + getSharedPreferences("seen", MODE_PRIVATE).getString("settings_window", "")));
         for (int i = 0; i < sizeBtns.length; i++) {

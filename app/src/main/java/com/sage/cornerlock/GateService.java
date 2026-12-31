@@ -28,6 +28,16 @@ public class GateService extends AccessibilityService {
                 return;
             }
         }
+        CharSequence fixedPkg = e.getPackageName();
+        if (fixedPkg != null && Fixed.blocked(this, fixedPkg.toString())) {
+            performGlobalAction(GLOBAL_ACTION_HOME);
+            long nowF = System.currentTimeMillis();
+            if (nowF - lastFocusToast > 4000) {
+                lastFocusToast = nowF;
+                android.widget.Toast.makeText(this, "Bloccato dalla lista fissa.", android.widget.Toast.LENGTH_SHORT).show();
+            }
+            return;
+        }
         if (Rest.active(this)) {
             CharSequence rp = e.getPackageName();
             if (rp != null && Rest.blocked(rp.toString())) {
@@ -84,7 +94,10 @@ public class GateService extends AccessibilityService {
                 || title.contains("new user") || title.contains("nuovo utente") || title.contains("add user")
                 || title.contains("aggiungi utente") || title.contains("add guest") || title.contains("switch user")
                 || title.contains("cambia utente"));
-        if (!uninstall && !adminOff && !clock && !overlay && !access && !users && !newUser) return false;
+        // Once a private DNS (a filter for the whole phone) is set, its screen is locked like the others.
+        boolean dns = settings && Fixed.privateDnsSet(this) && (c.contains("PrivateDns") || title.contains("private dns")
+                || title.contains("dns privato"));
+        if (!uninstall && !adminOff && !clock && !overlay && !access && !users && !newUser && !dns) return false;
         if (Removal.allowed(this)) return false;   // typed today's code, inside 08:00 to 09:00
         performGlobalAction(GLOBAL_ACTION_BACK);
         performGlobalAction(GLOBAL_ACTION_HOME);
