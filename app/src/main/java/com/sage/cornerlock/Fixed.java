@@ -18,7 +18,7 @@ final class Fixed {
         "com.facebook.katana", "com.facebook.lite",
         "com.twitter.android", "com.snapchat.android",
         "com.pinterest", "com.tumblr", "tv.twitch.android.app",
-        "com.instagram.barcelona",                                    // Threads
+        "com.instagram.android", "com.instagram.lite", "com.instagram.barcelona",   // Instagram and Threads
         // browsers other than Chrome
         "org.mozilla.firefox", "org.mozilla.firefox_beta", "org.mozilla.fenix", "com.brave.browser", "com.opera.browser",
         "com.opera.mini.native", "com.microsoft.emmx", "com.sec.android.app.sbrowser", "com.duckduckgo.mobile.android",
@@ -56,6 +56,6 @@ final class Fixed {
     }
 
     static String summary() {
-        return "Fixed list on: Reddit, YouTube, TikTok, Facebook, X, Snapchat and other browsers. Mail only 12-13 and 18-19.";
+        return "Fixed list on: Instagram, Reddit, YouTube, TikTok, Facebook, X, Snapchat and other browsers. Mail only 12-13 and 18-19.";
     }
 }
