@@ -45,7 +45,7 @@ public class GateService extends AccessibilityService {
         }
         if (Rest.active(this)) {
             CharSequence rp = e.getPackageName();
-            if (rp != null && Rest.blocked(rp.toString())) {
+            if (rp != null && Rest.blocked(this, rp.toString())) {
                 performGlobalAction(GLOBAL_ACTION_HOME);
                 long now = System.currentTimeMillis();
                 if (now - lastFocusToast > 4000) {

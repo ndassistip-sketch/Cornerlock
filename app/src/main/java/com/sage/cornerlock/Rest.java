@@ -34,8 +34,10 @@ final class Rest {
         prefs(c).edit().putLong("until", Math.max(t.getTimeInMillis(), until(c))).apply();
     }
 
-    static boolean blocked(String pkg) {
+    static boolean blocked(Context c, String pkg) {
         if (pkg == null) return false;
+        // The Google app (search, its own browser): closed too, except while the alarm is ringing (voice recognizer).
+        if (pkg.equals("com.google.android.googlequicksearchbox")) return !Alarms.ringing(c);
         for (String b : BLOCKED) if (pkg.equals(b)) return true;
         return false;
     }
