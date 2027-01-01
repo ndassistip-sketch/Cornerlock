@@ -32,7 +32,7 @@ final class Fixed {
     /** Windows as {from, to} in minutes since midnight. Mail: 12:00-13:00 and 18:00-19:00. */
     private static final int[][] MAIL_WINDOWS = {{12 * 60, 13 * 60}, {18 * 60, 19 * 60}};
     /** Instagram: one hour a day in total, and only between 07:00 and 22:30 (never at night). */
-    private static final long INSTAGRAM_BUDGET_MS = 60L * 60 * 1000;
+    private static final long INSTAGRAM_BUDGET_MS = 15L * 60 * 1000;
     private static final int[][] INSTAGRAM_HOURS = {{7 * 60, 22 * 60 + 30}};
     private static final String PREFS = "fixed";
 
@@ -96,6 +96,6 @@ final class Fixed {
     static String summary(Context c) {
         long min = usedMs(c) / 60000;
         return "Fixed list on: Reddit, YouTube, TikTok, Facebook, X, Snapchat and other browsers. Mail only 12-13 and 18-19. "
-                + "Instagram: 1 hour a day, 07:00-22:30 (today " + min + " of 60 min).";
+                + "Instagram: 15 minutes a day, 07:00-22:30 (today " + min + " of 15 min).";
     }
 }
