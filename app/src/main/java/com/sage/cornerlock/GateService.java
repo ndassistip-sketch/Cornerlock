@@ -5,15 +5,116 @@ import android.view.accessibility.AccessibilityEvent;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import java.util.Locale;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.SystemClock;
+import android.view.Gravity;
+import android.view.WindowManager;
+import android.graphics.PixelFormat;
+import android.graphics.drawable.GradientDrawable;
+import android.widget.TextView;
 
 /** Brings the gate screen back whenever another app comes to the front during the gate. Reads nothing else. */
 public class GateService extends AccessibilityService {
     private long lastFocusToast;
+    // Counter shown only on top of Instagram (its daily time is counted here, second by second, while it is on screen).
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private TextView igView;
+    private boolean igOn;
+    private String igPkg = "";
+    private long igLast;
+    private final Runnable igTick = new Runnable() {
+        @Override public void run() { tickInstagram(); }
+    };
+
+    private void trackInstagram(String p, boolean state) {
+        if (Fixed.isInstagram(p)) {
+            if (Lock.alwaysOn(this) && !Removal.allowed(this) && !Fixed.blocked(this, p)) startInstagram(p);
+            else stopInstagram();
+        } else if (state && !p.equals("com.android.systemui") && !p.equals("android")
+                && !p.contains("inputmethod") && !p.contains("keyboard")) {
+            stopInstagram();
+        }
+    }
+
+    private void startInstagram(String p) {
+        igPkg = p;
+        if (igOn) return;
+        igOn = true;
+        igLast = SystemClock.elapsedRealtime();
+        try {
+            igView = new TextView(this);
+            igView.setTextColor(0xFFFFFFFF);
+            igView.setTextSize(13);
+            igView.setPadding(28, 10, 28, 10);
+            GradientDrawable bg = new GradientDrawable();
+            bg.setColor(0xB0000000);
+            bg.setCornerRadius(60);
+            igView.setBackground(bg);
+            WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
+                    WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,
+                    WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+                            | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                    PixelFormat.TRANSLUCENT);
+            lp.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
+            lp.y = (int) (56 * getResources().getDisplayMetrics().density);
+            igView.setText(left());
+            ((WindowManager) getSystemService(WINDOW_SERVICE)).addView(igView, lp);
+        } catch (RuntimeException ex) {
+            igView = null;
+        }
+        handler.removeCallbacks(igTick);
+        handler.postDelayed(igTick, 1000);
+    }
+
+    private void stopInstagram() {
+        if (!igOn) return;
+        igOn = false;
+        handler.removeCallbacks(igTick);
+        if (igView != null) {
+            try { ((WindowManager) getSystemService(WINDOW_SERVICE)).removeView(igView); } catch (RuntimeException ignored) { }
+            igView = null;
+        }
+    }
+
+    private String left() {
+        long s = Fixed.remainingMs(this) / 1000;
+        return "Restano " + (s / 60) + ":" + String.format(Locale.ROOT, "%02d", s % 60);
+    }
+
+    private void tickInstagram() {
+        if (!igOn) return;
+        android.os.PowerManager pm = (android.os.PowerManager) getSystemService(POWER_SERVICE);
+        android.app.KeyguardManager km = (android.app.KeyguardManager) getSystemService(KEYGUARD_SERVICE);
+        if ((pm != null && !pm.isInteractive()) || (km != null && km.isKeyguardLocked())) { stopInstagram(); return; }
+        long now = SystemClock.elapsedRealtime();
+        Fixed.addMs(this, Math.min(now - igLast, 2000));
+        igLast = now;
+        if (Fixed.blocked(this, igPkg) || Fixed.remainingMs(this) <= 0) {
+            stopInstagram();
+            performGlobalAction(GLOBAL_ACTION_HOME);
+            android.widget.Toast.makeText(this, "Instagram: per oggi hai finito.", android.widget.Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (igView != null) {
+            igView.setText(left());
+            igView.setTextColor(Fixed.remainingMs(this) < 120000 ? 0xFFFF6B6B : 0xFFFFFFFF);
+        }
+        handler.postDelayed(igTick, 1000);
+    }
+
+    @Override public void onDestroy() {
+        stopInstagram();
+        super.onDestroy();
+    }
 
     @Override public void onAccessibilityEvent(AccessibilityEvent e) {
         if (e == null) return;
         int type = e.getEventType();
         boolean state = type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED;
+        CharSequence trackPkg = e.getPackageName();
+        if (trackPkg != null) trackInstagram(trackPkg.toString(), state);
         // Content changes (only the package name, never the content) let a window time limit end an app already open.
         if (!state && type != AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED) return;
         if (state && Lock.alwaysOn(this) && blockRemoval(e)) return;
@@ -33,7 +134,6 @@ public class GateService extends AccessibilityService {
             }
         }
         CharSequence fixedPkg = e.getPackageName();
-        if (fixedPkg != null && Lock.alwaysOn(this) && !Fixed.blocked(this, fixedPkg.toString())) Fixed.noteUse(this, fixedPkg.toString());
         if (fixedPkg != null && Fixed.blocked(this, fixedPkg.toString())) {
             performGlobalAction(GLOBAL_ACTION_HOME);
             long nowF = System.currentTimeMillis();

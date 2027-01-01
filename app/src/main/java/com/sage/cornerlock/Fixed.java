@@ -53,7 +53,7 @@ final class Fixed {
         return false;
     }
 
-    private static boolean isInstagram(String pkg) {
+    static boolean isInstagram(String pkg) {
         for (String i : INSTAGRAM) if (i.equals(pkg)) return true;
         return false;
     }
@@ -68,21 +68,15 @@ final class Fixed {
         return today.equals(prefs(c).getString("ig_day", "")) ? prefs(c).getLong("ig_used", 0) : 0;
     }
 
-    /**
-     * Counts the time Instagram is on screen, from the accessibility events (only the package name is seen).
-     * Events close together count as continuous use; it is an estimate, a still screen is counted a little short.
-     */
-    static void noteUse(Context c, String pkg) {
-        if (!isInstagram(pkg)) return;
-        long now = System.currentTimeMillis();
+    /** Adds time used on Instagram today (called every second by the counter of the accessibility service). */
+    static void addMs(Context c, long ms) {
         String today = java.time.LocalDate.now().toString();
         android.content.SharedPreferences p = prefs(c);
         long used = today.equals(p.getString("ig_day", "")) ? p.getLong("ig_used", 0) : 0;
-        long last = p.getLong("ig_last", 0);
-        long gap = now - last;
-        used += (gap > 0 && gap <= 5000) ? gap : 500;
-        p.edit().putString("ig_day", today).putLong("ig_used", used).putLong("ig_last", now).apply();
+        p.edit().putString("ig_day", today).putLong("ig_used", used + Math.max(0, ms)).apply();
     }
+
+    static long remainingMs(Context c) { return Math.max(0, INSTAGRAM_BUDGET_MS - usedMs(c)); }
 
     /** True when a private DNS hostname is already set: from then on its settings screen is locked. */
     static boolean privateDnsSet(Context c) {
@@ -94,8 +88,8 @@ final class Fixed {
     }
 
     static String summary(Context c) {
-        long min = usedMs(c) / 60000;
+        long left = remainingMs(c) / 1000;
         return "Fixed list on: Reddit, YouTube, TikTok, Facebook, X, Snapchat and other browsers. Mail only 12-13 and 18-19. "
-                + "Instagram: 15 minutes a day, 07:00-22:30 (today " + min + " of 15 min).";
+                + "Instagram: 15 minutes a day, 07:00-22:30 (left today: " + (left / 60) + ":" + String.format(java.util.Locale.ROOT, "%02d", left % 60) + ").";
     }
 }
