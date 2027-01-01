@@ -64,6 +64,10 @@ final class Fixed {
 
     /** Instagram time used today, in milliseconds. */
     static long usedMs(Context c) {
+        // One-time reset: the counter of the first version of this feature started from a wrong value.
+        if (!prefs(c).getBoolean("ig_reset_1", false)) {
+            prefs(c).edit().putBoolean("ig_reset_1", true).putLong("ig_used", 0).apply();
+        }
         String today = java.time.LocalDate.now().toString();
         return today.equals(prefs(c).getString("ig_day", "")) ? prefs(c).getLong("ig_used", 0) : 0;
     }
